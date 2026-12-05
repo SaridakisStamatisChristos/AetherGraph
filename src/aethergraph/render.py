@@ -75,20 +75,29 @@ def build_scene(graph, result=None, layout="circular",seed=0,pinned=None,theme="
     max_metric=max([v for v in metric.values() if v is not None and v>=0]+[1])
     for n in d["nodes"]:
         v=n["id"]; val=metric.get(v)
-        nodes.append(dict(id=v,label=n["label"],position=p[v],area=90+410*val/max_metric if val is not None and val>=0 else 90,selected=v in active,metric=val,community=membership.get(v)))
+        nodes.append(dict(id=v,label=n["label"],position=p[v],area=(220 if len(d['nodes'])<=20 else 90)+410*val/max_metric if val is not None and val>=0 else (220 if len(d['nodes'])<=20 else 90),selected=v in active,metric=val,community=membership.get(v)))
     for e in d["edges"]:
         u,v,i=e["source"],e["target"],e["id"]; group=groups[tuple(sorted((u,v)))]; rad=(group.index(i)-(len(group)-1)/2)*.24
         if u>v:rad=-rad
-        edges.append(dict(id=i,source=u,target=v,curvature=rad,selected=i in selected,attributes=e["attributes"],flow=flows.get(i),capacity=capacity.get(i),cut=i in cut))
+        edges.append(dict(id=i,source=u,target=v,curvature=rad,loop_index=group.index(i),selected=i in selected,attributes=e["attributes"],flow=flows.get(i),capacity=capacity.get(i),cut=i in cut))
     scene=dict(schema="aether.graph.scene/v1",graph_hash=graph.hash,kind=graph.kind,layout=layout,seed=seed,theme=theme,colors=colors,width=width,height=height,nodes=nodes,edges=edges,status=status,metric_max=max_metric,legend="flow/capacity; dashed: cut" if flows else "color: community membership" if membership else "highlight: selected result")
+    if r:
+        scene["summary"]={k:data[k] for k in ("distance","outcome","value","total","modularity","residual") if k in data and isinstance(data[k],(int,float,str))}
+        if membership:scene["summary"]["communities"]=len(set(membership.values()))
+        field=r["options"].get("field")
+        if field:scene["edge_field"]=field
     scene["scene_hash"]=digest(scene)
     return scene
+
+def format_number(value):
+    return f"{value:.6g}" if isinstance(value,float) else str(value)
 
 def render_scene(scene,path,format=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.patches import FancyArrowPatch,Arc
+    from matplotlib.patches import FancyArrowPatch
+    from matplotlib.path import Path as MplPath
     from .io import atomic
     from io import BytesIO
     path=Path(path); fmt=format or path.suffix.lstrip(".")
@@ -98,7 +107,9 @@ def render_scene(scene,path,format=None):
         fig,ax=plt.subplots(figsize=(scene["width"]/dpi,scene["height"]/dpi),dpi=dpi)
         try:
             fig.patch.set_facecolor(c["background"]);ax.set_facecolor(c["background"])
-            fig.subplots_adjust(left=.06,right=.94,bottom=.15,top=.82)
+            small=len(scene["nodes"])<=20 and scene["width"]>=800
+            panel=small and bool(scene.get("summary"))
+            fig.subplots_adjust(left=.06,right=.73 if panel else .94,bottom=.15,top=.82)
             p={n["id"]:n for n in scene["nodes"]}
             for e in scene["edges"] if scene.get("layers",{}).get("edges",True) else []:
                 u,v=e["source"],e["target"];a,b=p[u]["position"],p[v]["position"]
@@ -106,22 +117,33 @@ def render_scene(scene,path,format=None):
                 if e.get("cut"):color=c["foreground"]
                 style="--" if e.get("cut") else "-"
                 if u==v:
-                    rad=.12+abs(e["curvature"])
-                    ax.add_patch(Arc((a[0],a[1]+rad*.5),rad,rad,theta1=15,theta2=345,color=color,lw=lw))
+                    rad=.20+.10*e.get("loop_index",0)
+                    x,y=a
+                    loop=MplPath([(x-.055,y+.055),(x-rad,y+rad*2),(x+rad,y+rad*2),(x+.055,y+.055)],[MplPath.MOVETO,MplPath.CURVE4,MplPath.CURVE4,MplPath.CURVE4])
+                    ax.add_patch(FancyArrowPatch(path=loop,arrowstyle="-|>" if scene["kind"].startswith("directed") else "-",mutation_scale=16 if small else 12,color=color,linewidth=lw))
                 else:
-                    ax.add_patch(FancyArrowPatch(a,b,arrowstyle="-|>" if scene["kind"].startswith("directed") else "-",connectionstyle="arc3,rad="+str(e["curvature"]),shrinkA=math.sqrt(p[u]["area"])/2,shrinkB=math.sqrt(p[v]["area"])/2,mutation_scale=12,color=color,linewidth=lw,linestyle=style))
-                    if e.get("flow") is not None and len(scene["edges"])<=40:
-                        ax.annotate(f'{e["flow"]}/{e["capacity"]}',((a[0]+b[0])/2,(a[1]+b[1])/2),fontsize=8,color=c["foreground"],ha="center")
+                    ax.add_patch(FancyArrowPatch(a,b,arrowstyle="-|>" if scene["kind"].startswith("directed") else "-",connectionstyle="arc3,rad="+str(e["curvature"]),shrinkA=math.sqrt(p[u]["area"])/2,shrinkB=math.sqrt(p[v]["area"])/2,mutation_scale=16 if small else 12,color=color,linewidth=lw,linestyle=style))
+                    label=f'{e["flow"]}/{e["capacity"]}' if e.get("flow") is not None else e["attributes"].get(scene.get("edge_field"))
+                    if label is not None and len(scene["edges"])<=40:
+                        dx,dy=b[0]-a[0],b[1]-a[1];rad=e["curvature"]
+                        ax.annotate(str(label),((a[0]+b[0])/2+dy*rad/2,(a[1]+b[1])/2-dx*rad/2),xytext=(0,5),textcoords="offset points",fontsize=11 if small else 8,color=c["foreground"],ha="center",bbox=dict(facecolor=c["background"],edgecolor="none",pad=1.5))
             for n in scene["nodes"]:
                 x,y=n["position"];group=n.get("community");palette=plt.get_cmap("tab20")
                 color=c["highlight"] if n["selected"] else palette(group%20) if group is not None else c["node"]
                 marker=["o","s","^","D","v","P"][group%6] if group is not None else "o"
                 ax.scatter([x],[y],s=n["area"],color=color,marker=marker,edgecolors=c["foreground"],linewidths=.6,zorder=3)
-                if len(p)<=100 and scene.get("layers",{}).get("labels",True):ax.annotate(n["label"],(x,y),xytext=(0,12),textcoords="offset points",ha="center",fontsize=9,color=c["foreground"],zorder=4)
-            ax.autoscale_view();ax.margins(.2);ax.set_aspect("equal",adjustable="datalim");ax.axis("off")
+                if len(p)<=100 and scene.get("layers",{}).get("labels",True):ax.annotate(n["label"],(x,y),xytext=(0,17 if small else 12),textcoords="offset points",ha="center",fontsize=13 if small else 9,color=c["foreground"],zorder=4)
+            ax.autoscale_view();ax.margins(.25 if small else .2);ax.set_aspect("equal",adjustable="datalim");ax.axis("off")
             if "camera" in scene:
                 cx,cy=scene["camera"]["center"];z=scene["camera"]["zoom"];xlo,xhi=ax.get_xlim();ylo,yhi=ax.get_ylim();rx=(xhi-xlo)/(2*z);ry=(yhi-ylo)/(2*z)
                 ax.set_xlim(cx-rx,cx+rx);ax.set_ylim(cy-ry,cy+ry)
+            if panel:
+                fig.text(.77,.74,"COMPUTED RESULT",fontsize=11,weight="bold",color=c["foreground"])
+                for idx,(key,value) in enumerate(scene["summary"].items()):
+                    y=.66-idx*.10
+                    fig.text(.77,y,key.replace("_"," ").upper(),fontsize=9,color=c["foreground"])
+                    val=format_number(value)
+                    fig.text(.77,y-.045,val,fontsize=19 if len(val)<14 else 11,weight="bold",color=c["highlight"])
             if scene.get("annotation"):fig.text(.06,.11,scene["annotation"],fontsize=9,color=c["foreground"])
             fig.text(.06,.91,"AETHERGRAPH  /  NETWORK LABORATORY",fontsize=16,weight="bold",color=c["foreground"])
             fig.text(.06,.86,scene["status"],fontsize=11,color=c["foreground"])
