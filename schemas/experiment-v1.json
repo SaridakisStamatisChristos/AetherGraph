@@ -2,8 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": [
-    "schema",
-    "method"
+    "schema"
   ],
   "properties": {
     "schema": {
@@ -33,7 +32,39 @@
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 3600
+    },
+    "methods": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "anyOf": [
+    {
+      "required": [
+        "method"
+      ]
+    },
+    {
+      "required": [
+        "methods"
+      ]
+    }
+  ]
 }

@@ -24,7 +24,7 @@ def main(argv=None):
     q=sub.add_parser("validate");q.add_argument("project")
     q=sub.add_parser("run");q.add_argument("project");q.add_argument("method");q.add_argument("--options");q.add_argument("--out")
     q=sub.add_parser("verify");q.add_argument("project");q.add_argument("result")
-    q=sub.add_parser("experiment");q.add_argument("project");q.add_argument("--spec",required=True);q.add_argument("--out")
+    q=sub.add_parser("experiment");q.add_argument("project");q.add_argument("--spec",required=True);q.add_argument("--out");q.add_argument("--checkpoint");q.add_argument("--resume")
     q=sub.add_parser("replay");q.add_argument("project");q.add_argument("--events",required=True);q.add_argument("--queries",required=True)
     for name in ("render","animate"):
         q=sub.add_parser(name);q.add_argument("project");q.add_argument("--run");q.add_argument("--theme",default="paper");q.add_argument("--layout",default="circular")
@@ -61,7 +61,9 @@ def main(argv=None):
         elif a.command=="verify":
             r=GraphResult.from_dict(read(a.result));g=project.graph(r.to_dict()["input_hash"]);check=verify_result(g,r);emit(check);return 0 if check["verified"] else 5
         elif a.command=="experiment":
-            result=run_experiment(g,read(a.spec))
+            from .wire import encode_result
+            result=run_experiment(g,read(a.spec),checkpoint=(lambda r:write_json(a.checkpoint,r)) if a.checkpoint else None,resume=read(a.resume) if a.resume else None)
+            result=encode_result(result)
             if a.out:write_json(a.out,result,False)
             emit(result)
         elif a.command=="replay":emit(replay(g,read(a.events),read(a.queries)))

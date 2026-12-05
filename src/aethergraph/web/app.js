@@ -10,7 +10,7 @@ const status=s=>$('status').textContent=s;
 function opts(el,values){el.replaceChildren();for(const [v,label] of values){const o=document.createElement('option');o.value=v;o.textContent=label;el.append(o)}}
 function exactJSON(raw){
  // Inspect numeric tokens outside quoted strings before native parsing. Large integers require canonical decimal strings.
- const tokens=raw.match(/"(?:\\.|[^"\\])*"|-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/g)||[];
+ const tokens=raw.match(/"(?:\\.|[^"\\])*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/g)||[];
  for(const t of tokens){if(t[0]==='"')continue;const n=Number(t);if(!Number.isFinite(n)||(Number.isInteger(n)&&!Number.isSafeInteger(n)))throw Error('Unsafe number: quote exact int64 decimal values');}
  return JSON.parse(raw);
 }

@@ -41,7 +41,11 @@ def load_graph(path,format="json",options=None):
     if format=="csv": d=csv_graph(raw,options)
     elif format=="graphml": d=graphml(raw,options)
     else: raise GraphError("unsupported import format")
-    d["provenance"]={"raw_sha256":hashlib.sha256(raw).hexdigest(),"transform_sha256":digest(options),"format":format}
+    transform=dict(options)
+    if format=="csv" and "nodes" in transform:
+        transform["nodes_sha256"]=hashlib.sha256(read_bytes(transform.pop("nodes"))).hexdigest()
+    d["provenance"]={"raw_sha256":hashlib.sha256(raw).hexdigest(),"transform_sha256":digest(transform),"format":format}
+    if "nodes_sha256" in transform:d["provenance"]["nodes_sha256"]=transform["nodes_sha256"]
     return GraphSpec(d)
 
 def save_graph(graph,path,overwrite=False):

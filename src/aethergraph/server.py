@@ -93,6 +93,9 @@ def create_app(workspace,port=8774):
         out=dict(r)
         if r.get("status")=="completed" and r.get("method") not in ("@experiment","@replay"):
             out["detail"]=GraphResult.from_dict(r["detail"]).to_wire()
+        elif r.get("status")=="completed":
+            from .wire import encode_result
+            out=encode_result(out)
         else:out=wire(out)
         return out
     async def pump():
@@ -187,7 +190,7 @@ def create_app(workspace,port=8774):
         return {"job":j}
     @app.post("/api/v1/projects/{i}/runs")
     def runs(i:str,body:dict):
-        if body.get("method","").startswith("@"):raise GraphError("invalid run method")
+        if not isinstance(body.get("method"),str) or body["method"].startswith("@"):raise GraphError("invalid run method")
         return submit(i,body)
     @app.post("/api/v1/projects/{i}/experiments")
     def experiment(i:str,body:dict):return submit(i,body,"@experiment")
