@@ -1,0 +1,79 @@
+"""Headless CLI, identical SDK execution path."""
+import argparse
+import json
+import sys
+import shutil
+from pathlib import Path
+from .model import strict_json,canonical
+from .io import Project,load_graph,write_json,read_bytes
+from .sdk import MethodRequest,GraphResult,list_methods,run_algorithm,verify_result
+from .errors import GraphError
+from .examples import catalog
+from .experiments import replay,run_experiment
+from .render import build_scene,render_scene,animate,video
+from .exchange import write_exchange
+
+def read(path):return strict_json(read_bytes(path))
+def emit(x):print(canonical(x))
+def main(argv=None):
+    p=argparse.ArgumentParser(prog="aethergraph");sub=p.add_subparsers(dest="command",required=True)
+    for name in ("doctor","methods"):
+        q=sub.add_parser(name);q.add_argument("--json",action="store_true")
+    q=sub.add_parser("new");q.add_argument("project");q.add_argument("--template",default="shortest-paths")
+    q=sub.add_parser("import");q.add_argument("project");q.add_argument("file");q.add_argument("--format",default="json");q.add_argument("--mapping");q.add_argument("--nodes");q.add_argument("--kind")
+    q=sub.add_parser("validate");q.add_argument("project")
+    q=sub.add_parser("run");q.add_argument("project");q.add_argument("method");q.add_argument("--options");q.add_argument("--out")
+    q=sub.add_parser("verify");q.add_argument("project");q.add_argument("result")
+    q=sub.add_parser("experiment");q.add_argument("project");q.add_argument("--spec",required=True);q.add_argument("--out")
+    q=sub.add_parser("replay");q.add_argument("project");q.add_argument("--events",required=True);q.add_argument("--queries",required=True)
+    for name in ("render","animate"):
+        q=sub.add_parser(name);q.add_argument("project");q.add_argument("--run");q.add_argument("--theme",default="paper");q.add_argument("--layout",default="circular")
+        if name=="render":q.add_argument("--format",default="svg");q.add_argument("--out",required=True)
+        else:q.add_argument("--fps",type=int,default=30);q.add_argument("--count",type=int,default=60);q.add_argument("--frames",required=True)
+    q=sub.add_parser("video");q.add_argument("project");q.add_argument("--frames",required=True);q.add_argument("--out",required=True)
+    q=sub.add_parser("exchange");q.add_argument("action",choices=["export"]);q.add_argument("project");q.add_argument("--out",required=True)
+    q=sub.add_parser("serve");q.add_argument("--port",type=int,default=8774);q.add_argument("--workspace",default="aethergraph-workspace")
+    a=p.parse_args(argv)
+    try:
+        if a.command=="doctor":
+            import networkx
+            emit(dict(python=sys.version.split()[0],networkx=networkx.__version__,ffmpeg=bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),methods=list_methods()));return 0
+        if a.command=="methods":emit(list_methods());return 0
+        if a.command=="new":
+            g,_,_=catalog()[a.template];Project.create(a.project,g);emit({"hash":g.hash});return 0
+        if a.command=="import":
+            o=read(a.mapping) if a.mapping else {}
+            if a.nodes:o["nodes"]=a.nodes
+            if a.kind:o["kind"]=a.kind
+            g=load_graph(a.file,a.format,o);Project.create(a.project,g);emit({"hash":g.hash});return 0
+        if a.command=="serve":
+            import uvicorn
+            from .server import create_app
+            uvicorn.run(create_app(a.workspace,a.port),host="127.0.0.1",port=a.port);return 0
+        project=Project(a.project);g=project.graph()
+        if a.command=="validate":emit({"valid":True,"hash":g.hash})
+        elif a.command=="run":
+            r=run_algorithm(g,MethodRequest(a.method,read(a.options) if a.options else {}))
+            if a.out:write_json(a.out,r.to_dict(),False)
+            project.record(r);emit(r.to_dict())
+        elif a.command=="verify":
+            r=GraphResult.from_dict(read(a.result));g=project.graph(r.to_dict()["input_hash"]);check=verify_result(g,r);emit(check);return 0 if check["verified"] else 5
+        elif a.command=="experiment":
+            result=run_experiment(g,read(a.spec))
+            if a.out:write_json(a.out,result,False)
+            emit(result)
+        elif a.command=="replay":emit(replay(g,read(a.events),read(a.queries)))
+        elif a.command in ("render","animate"):
+            r=GraphResult.from_dict(read(a.run)) if a.run else None
+            if r:g=project.graph(r.to_dict()["input_hash"])
+            if a.command=="render":render_scene(build_scene(g,r,a.layout,theme=a.theme),a.out,a.format)
+            else:
+                if r is None:raise GraphError("animation requires recorded result")
+                emit(animate(g,r,a.frames,a.count,a.fps,layout=a.layout,theme=a.theme))
+        elif a.command=="video":emit(video(a.frames,a.out))
+        elif a.command=="exchange":write_exchange(g,a.out)
+        return 0
+    except (GraphError,KeyError,FileNotFoundError,FileExistsError,TypeError) as e:
+        print(str(e),file=sys.stderr);return 2
+    except Exception as e:
+        print(str(e),file=sys.stderr);return 3
