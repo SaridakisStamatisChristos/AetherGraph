@@ -146,7 +146,11 @@ class Project:
     def create(cls,root,graph):
         p=cls(root); p.root.mkdir(parents=True,exist_ok=False)
         p._blob(graph)
-        write_json(p.root/"project.json",dict(schema="aether.graph.project/v1",active=graph.hash,revisions=[dict(hash=graph.hash,parent=None)],runs=[]),False)
+        provenance=graph.to_dict()["provenance"];sources=[]
+        if provenance:
+            source_id=digest(provenance);write_json(p.root/"sources"/(source_id+".json"),provenance,False)
+            sources.append(dict(graph_hash=graph.hash,source_hash=source_id))
+        write_json(p.root/"project.json",dict(schema="aether.graph.project/v1",active=graph.hash,revisions=[dict(hash=graph.hash,parent=None)],runs=[],sources=sources),False)
         return p
     def manifest(self):
         m=strict_json(read_bytes(safe_path(self.root,"project.json")))
@@ -169,7 +173,7 @@ class Project:
         if m["active"]!=expected_hash: raise Conflict("stale revision")
         g=edit_graph(self.graph(expected_hash),ops,expected_hash); self._blob(g)
         if self.manifest()!=m: raise Conflict("concurrent manifest change")
-        if g.hash!=expected_hash: m["revisions"].append(dict(hash=g.hash,parent=expected_hash))
+        if g.hash not in {r["hash"] for r in m["revisions"]}: m["revisions"].append(dict(hash=g.hash,parent=expected_hash))
         m["active"]=g.hash; write_json(safe_path(self.root,"project.json"),m)
         return g
     def record(self,result):

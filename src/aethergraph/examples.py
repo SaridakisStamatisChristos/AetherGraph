@@ -26,3 +26,26 @@ def catalog():
         "parallel":(make("parallel",[("a","b",5),("a","b",0),("b","b",0),("b","c",2)],"abc","directed_multi"),"shortest.dijkstra",dict(source="a",target="c",field="w"))
     }
     return records
+
+def export_examples(directory):
+    """Materialize editable project copies, query files, and verified expected outputs."""
+    from pathlib import Path
+    from .io import Project,write_json
+    from .sdk import run_algorithm,MethodRequest
+    from .model import edit_graph
+    root=Path(directory);root.mkdir(parents=True,exist_ok=False)
+    items=[]
+    for name,(g,m,o) in catalog().items():
+        project=Project.create(root/name,g);r=run_algorithm(g,MethodRequest(m,o));project.record(r)
+        write_json(root/name/"options.json",o,False)
+        write_json(root/name/"expected.json",r.to_wire(),False)
+        items.append({"id":name,"graph_hash":g.hash,"method":m,"options":o})
+        if name=="dynamic":
+            event={"tick":10,"sequence":0,"event_id":"increase-cost","expected_hash":g.hash,"operations":[{"kind":"set_edge_attribute","edge_id":"e0","field":"w","old":0,"new":6}]}
+            write_json(root/name/"events.json",[event],False);write_json(root/name/"queries.json",[{"method":m,"options":o}],False)
+        if name=="er":
+            write_json(root/name/"experiment.json",{"schema":"aether.graph.experiment/v1","generator":{"family":"er","n":20},"sweeps":{"p":[.1,.2,.3]},"replicates":4,"method":"metrics.descriptive"},False)
+        if name=="ba-ws":
+            write_json(root/name/"ws.json",make_graph({"family":"ws","n":20,"k":4,"p":.1,"seed":12}).to_dict(),False)
+    write_json(root/"catalog.json",items,False)
+    return {"count":len(items),"examples":items}

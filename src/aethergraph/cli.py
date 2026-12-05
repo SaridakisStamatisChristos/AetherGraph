@@ -19,6 +19,7 @@ def main(argv=None):
     p=argparse.ArgumentParser(prog="aethergraph");sub=p.add_subparsers(dest="command",required=True)
     for name in ("doctor","methods"):
         q=sub.add_parser(name);q.add_argument("--json",action="store_true")
+    q=sub.add_parser("examples");q.add_argument("directory")
     q=sub.add_parser("new");q.add_argument("project");q.add_argument("--template",default="shortest-paths")
     q=sub.add_parser("import");q.add_argument("project");q.add_argument("file");q.add_argument("--format",default="json");q.add_argument("--mapping");q.add_argument("--nodes");q.add_argument("--kind")
     q=sub.add_parser("validate");q.add_argument("project")
@@ -29,7 +30,7 @@ def main(argv=None):
     for name in ("render","animate"):
         q=sub.add_parser(name);q.add_argument("project");q.add_argument("--run");q.add_argument("--theme",default="paper");q.add_argument("--layout",default="circular")
         if name=="render":q.add_argument("--format",default="svg");q.add_argument("--out",required=True)
-        else:q.add_argument("--fps",type=int,default=30);q.add_argument("--count",type=int,default=60);q.add_argument("--frames",required=True)
+        else:q.add_argument("--fps",type=int,default=30);q.add_argument("--count",type=int,default=60);q.add_argument("--frames",required=True);q.add_argument("--keyframes")
     q=sub.add_parser("metrics-export");q.add_argument("project");q.add_argument("--run",required=True);q.add_argument("--out",required=True)
     q=sub.add_parser("plot");q.add_argument("project");q.add_argument("--run",required=True);q.add_argument("--metric",required=True);q.add_argument("--out",required=True);q.add_argument("--theme",default="paper")
     q=sub.add_parser("video");q.add_argument("project");q.add_argument("--frames",required=True);q.add_argument("--out",required=True)
@@ -41,6 +42,9 @@ def main(argv=None):
             import networkx
             emit(dict(python=sys.version.split()[0],networkx=networkx.__version__,ffmpeg=bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),methods=list_methods()));return 0
         if a.command=="methods":emit(list_methods());return 0
+        if a.command=="examples":
+            from .examples import export_examples
+            emit(export_examples(a.directory));return 0
         if a.command=="new":
             g,_,_=catalog()[a.template];Project.create(a.project,g);emit({"hash":g.hash});return 0
         if a.command=="import":
@@ -75,7 +79,7 @@ def main(argv=None):
             if a.command=="render":render_scene(build_scene(g,r,a.layout,theme=a.theme),a.out,a.format)
             else:
                 if r is None:raise GraphError("animation requires recorded result")
-                emit(animate(g,r,a.frames,a.count,a.fps,layout=a.layout,theme=a.theme))
+                emit(animate(g,r,a.frames,a.count,a.fps,keyframes=read(a.keyframes) if a.keyframes else None,layout=a.layout,theme=a.theme))
         elif a.command in ("metrics-export","plot"):
             from .publication import export_metrics,plot_metrics
             r=GraphResult.from_dict(read(a.run));project.graph(r.to_dict()["input_hash"])

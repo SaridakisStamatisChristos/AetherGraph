@@ -87,7 +87,7 @@ def render_scene(scene,path,format=None):
             fig.patch.set_facecolor(c["background"]);ax.set_facecolor(c["background"])
             fig.subplots_adjust(left=.06,right=.94,bottom=.15,top=.82)
             p={n["id"]:n for n in scene["nodes"]}
-            for e in scene["edges"]:
+            for e in scene["edges"] if scene.get("layers",{}).get("edges",True) else []:
                 u,v=e["source"],e["target"];a,b=p[u]["position"],p[v]["position"]
                 color=c["highlight"] if e["selected"] else c["edge"]; lw=2.5 if e["selected"] else 1.1
                 if e.get("cut"):color=c["foreground"]
@@ -104,8 +104,12 @@ def render_scene(scene,path,format=None):
                 color=c["highlight"] if n["selected"] else palette(group%20) if group is not None else c["node"]
                 marker=["o","s","^","D","v","P"][group%6] if group is not None else "o"
                 ax.scatter([x],[y],s=n["area"],color=color,marker=marker,edgecolors=c["foreground"],linewidths=.6,zorder=3)
-                if len(p)<=100:ax.annotate(n["label"],(x,y),xytext=(0,12),textcoords="offset points",ha="center",fontsize=9,color=c["foreground"],zorder=4)
+                if len(p)<=100 and scene.get("layers",{}).get("labels",True):ax.annotate(n["label"],(x,y),xytext=(0,12),textcoords="offset points",ha="center",fontsize=9,color=c["foreground"],zorder=4)
             ax.autoscale_view();ax.margins(.2);ax.set_aspect("equal",adjustable="datalim");ax.axis("off")
+            if "camera" in scene:
+                cx,cy=scene["camera"]["center"];z=scene["camera"]["zoom"];xlo,xhi=ax.get_xlim();ylo,yhi=ax.get_ylim();rx=(xhi-xlo)/(2*z);ry=(yhi-ylo)/(2*z)
+                ax.set_xlim(cx-rx,cx+rx);ax.set_ylim(cy-ry,cy+ry)
+            if scene.get("annotation"):fig.text(.06,.11,scene["annotation"],fontsize=9,color=c["foreground"])
             fig.text(.06,.91,"AETHERGRAPH  /  NETWORK LABORATORY",fontsize=16,weight="bold",color=c["foreground"])
             fig.text(.06,.86,scene["status"],fontsize=11,color=c["foreground"])
             fig.text(.06,.07,f'{len(scene["nodes"])} nodes · {len(scene["edges"])} edges · {scene["kind"]} · {scene["layout"]} layout (abstract coordinates)',fontsize=9,color=c["foreground"])
@@ -116,17 +120,22 @@ def render_scene(scene,path,format=None):
         finally:plt.close(fig)
     return path
 
-def animate(graph,result,directory,frames=60,fps=30,**scene_opts):
+def animate(graph,result,directory,frames=60,fps=30,keyframes=None,cancelled=None,**scene_opts):
     if type(frames) is not int or not 1<=frames<=300 or type(fps) is not int or not 1<=fps<=60:raise GraphError("frame budget")
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
     r=result.to_dict(); trace=r["data"].get("trace",[]); manifest=dict(schema="aether.graph.frames/v1",graph_hash=graph.hash,frames=[],fps=fps,complete=False,mode="recorded_trace" if trace else "result_reveal")
     scene=build_scene(graph,result,**scene_opts)
+    from .timeline import presentation_tracks,frame_scene
+    tracks=presentation_tracks(keyframes or [],frames,[n["id"] for n in scene["nodes"]]);manifest["keyframes"]=keyframes or [];manifest["width"]=scene["width"];manifest["height"]=scene["height"]
     try:
         for i in range(frames):
+            if cancelled is not None and cancelled():return manifest
             progress=i/max(frames-1,1); end=math.ceil(progress*len(trace)); selected={e.get("edge") for e in trace[:end] if e["operation"] in ("discover","relax")}
-            current=dict(scene,edges=[dict(e,selected=e["id"] in selected if trace else e["selected"] and progress>=.5) for e in scene["edges"]])
+            current=frame_scene(scene,tracks,i)
+            current["edges"]=[dict(e,selected=e["id"] in selected if trace else e["selected"] and progress>=.5) for e in current["edges"]]
+            if trace:current["status"]+=f" · recorded events {end}/{len(trace)}"
             p=render_scene(current,directory/f"frame-{i:06d}.png")
-            manifest["frames"].append(dict(index=i,time_numerator=i,time_denominator=fps,file=p.name,sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
+            manifest["frames"].append(dict(index=i,time_numerator=i,time_denominator=fps,event_count=end,file=p.name,sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
             write_json(directory/"manifest.json",manifest)
         manifest["complete"]=True
     finally:write_json(directory/"manifest.json",manifest)
@@ -148,7 +157,7 @@ def video(directory,out):
     try:
         subprocess.run([ffmpeg,"-nostdin","-v","error","-n","-framerate",str(m["fps"]),"-i",str(directory/"frame-%06d.png"),"-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-c:v","libx264","-pix_fmt","yuv420p",str(tmp)],check=True,timeout=300)
         probe=json.loads(subprocess.check_output([ffprobe,"-v","error","-count_frames","-select_streams","v:0","-show_entries","stream=nb_read_frames,duration,width,height","-of","json",str(tmp)],timeout=30))["streams"][0]
-        if int(probe["nb_read_frames"])!=len(m["frames"]) or abs(float(probe["duration"])-len(m["frames"])/m["fps"])>1/m["fps"]:raise GraphError("video qualification failed")
+        if int(probe["nb_read_frames"])!=len(m["frames"]) or abs(float(probe["duration"])-len(m["frames"])/m["fps"])>1/m["fps"] or (m.get("width") is not None and (probe["width"]!=(m["width"]+1)//2*2 or probe["height"]!=(m["height"]+1)//2*2)):raise GraphError("video qualification failed")
         tmp.replace(out);return probe
     finally:
         if tmp.exists():tmp.unlink()
