@@ -26,7 +26,11 @@ def strict_json(data):
     def constant(s): raise GraphError("nonfinite JSON: "+s)
     try:
         if len(data) > 32*1024*1024: raise GraphError("JSON byte budget exceeded")
-        return json.loads(data, object_pairs_hook=pairs, parse_constant=constant)
+        def finite(s):
+            v=float(s)
+            if not math.isfinite(v):raise GraphError("nonfinite JSON number")
+            return v
+        return json.loads(data, object_pairs_hook=pairs, parse_constant=constant, parse_float=finite)
     except (ValueError, RecursionError, UnicodeError) as e:
         raise GraphError(str(e)) from e
 

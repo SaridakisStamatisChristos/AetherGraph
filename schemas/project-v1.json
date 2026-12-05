@@ -47,6 +47,41 @@
     },
     "sources": {
       "type": "array"
+    },
+    "scenes": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "layout": {
+            "enum": [
+              "circular",
+              "spring",
+              "dag",
+              "bipartite"
+            ]
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "pinned": {
+            "type": "object"
+          },
+          "theme": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false

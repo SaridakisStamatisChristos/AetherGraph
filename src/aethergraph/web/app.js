@@ -8,6 +8,12 @@ async function api(url,body){
 const purl=s=>'/projects/'+encodeURIComponent(project)+s;
 const status=s=>$('status').textContent=s;
 function opts(el,values){el.replaceChildren();for(const [v,label] of values){const o=document.createElement('option');o.value=v;o.textContent=label;el.append(o)}}
+function exactJSON(raw){
+ // Inspect numeric tokens outside quoted strings before native parsing. Large integers require canonical decimal strings.
+ const tokens=raw.match(/"(?:\\.|[^"\\])*"|-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/g)||[];
+ for(const t of tokens){if(t[0]==='"')continue;const n=Number(t);if(!Number.isFinite(n)||(Number.isInteger(n)&&!Number.isSafeInteger(n)))throw Error('Unsafe number: quote exact int64 decimal values');}
+ return JSON.parse(raw);
+}
 function guard(fn){return async()=>{try{await fn()}catch(e){status(e.message)}}}
 function stopTrace(){if(traceTimer!==null){clearInterval(traceTimer);traceTimer=null}}
 async function refresh(){const projects=await api('/projects');opts($('projects'),projects.map(x=>[x,x]));if(projects.includes(project))$('projects').value=project;else project=projects[0]||'';if(project)await load()}
@@ -94,16 +100,16 @@ $('create').onclick=guard(async()=>{project=$('name').value;await api('/projects
 $('navigate').onclick=guard(async()=>{if(!state)return;await api(purl('/navigate'),{revision:state.hash,expected_hash:state.manifest.active});await load();status('Active revision changed')});
 $('stage').onclick=guard(async()=>{if(!state)return;const kind=$('op').value,id=$('editId').value,field=$('field').value;let op={kind};
  if(kind==='add_node')op.node={id,attributes:{}};
- else if(kind==='add_edge')op.edge={id,source:$('source').value,target:$('target').value,attributes:field?{[field]:JSON.parse($('value').value)}:{}};
+ else if(kind==='add_edge')op.edge={id,source:$('source').value,target:$('target').value,attributes:field?{[field]:exactJSON($('value').value)}:{}};
  else {const edge=kind.includes('edge'),rec=(edge?state.graph.edges:state.graph.nodes).find(x=>x.id===id);if(!rec)throw Error('Unknown ID');op[edge?'edge_id':'node_id']=id;
- if(kind.startsWith('set')){op.field=field;op.new=JSON.parse($('value').value);if(Object.hasOwn(rec.attributes,field))op.old=rec.attributes[field];else op.old_missing=true}
+ if(kind.startsWith('set')){op.field=field;op.new=exactJSON($('value').value);if(Object.hasOwn(rec.attributes,field))op.old=rec.attributes[field];else op.old_missing=true}
  if(kind==='remove_node'&&state.graph.edges.some(x=>x.source===id||x.target===id)){if(!confirm('Remove incident edges too?'))return;op.cascade=true}}
- const staged=JSON.parse($('operations').value);staged.push(op);$('operations').value=JSON.stringify(staged,null,2)
+ const staged=exactJSON($('operations').value);staged.push(op);$('operations').value=JSON.stringify(staged,null,2)
 });
-$('commit').onclick=guard(async()=>{if(!state)return;await api(purl('/edits'),{expected_hash:state.hash,operations:JSON.parse($('operations').value)});$('operations').value='[]';await load();status('Revision committed')});
-$('preview').onclick=guard(async()=>{const file=$('importFile').files[0];if(!file||!state)throw Error('Choose project and file');if(file.size>3_000_000)throw Error('Import exceeds browser budget');preview={format:$('format').value,content:await file.text(),options:JSON.parse($('importOptions').value),expected_hash:state.hash};const n=$('nodeFile').files[0];if(n)preview.node_content=await n.text();const r=await api(purl('/imports'),preview);$('inspect').textContent=JSON.stringify({hash:r.hash,nodes:r.nodes,edges:r.edges,kind:r.graph.kind},null,2);status('Validated import preview; confirm commit')});
+$('commit').onclick=guard(async()=>{if(!state)return;await api(purl('/edits'),{expected_hash:state.hash,operations:exactJSON($('operations').value)});$('operations').value='[]';await load();status('Revision committed')});
+$('preview').onclick=guard(async()=>{const file=$('importFile').files[0];if(!file||!state)throw Error('Choose project and file');if(file.size>3_000_000)throw Error('Import exceeds browser budget');preview={format:$('format').value,content:await file.text(),options:exactJSON($('importOptions').value),expected_hash:state.hash};const n=$('nodeFile').files[0];if(n)preview.node_content=await n.text();const r=await api(purl('/imports'),preview);$('inspect').textContent=JSON.stringify({hash:r.hash,nodes:r.nodes,edges:r.edges,kind:r.graph.kind},null,2);status('Validated import preview; confirm commit')});
 $('importCommit').onclick=guard(async()=>{if(!preview)throw Error('Preview first');await api(purl('/imports'),{...preview,commit:true});preview=null;await load();status('Import committed')});
-$('run').onclick=guard(()=>run('runs',JSON.parse($('options').value)));$('sweep').onclick=guard(()=>run('experiments',JSON.parse($('experiment').value)));$('replay').onclick=guard(()=>run('replay',{events:JSON.parse($('events').value),queries:JSON.parse($('queries').value)}));
+$('run').onclick=guard(()=>run('runs',exactJSON($('options').value)));$('sweep').onclick=guard(()=>run('experiments',exactJSON($('experiment').value)));$('replay').onclick=guard(()=>run('replay',{events:exactJSON($('events').value),queries:exactJSON($('queries').value)}));
 $('cancel').onclick=guard(async()=>{if(job){const r=await api('/jobs/'+job+'/cancel',{});status(r.status)}});
 $('openRun').onclick=guard(async()=>{const id=$('savedRuns').value;if(id)await displayResult(await api(purl('/results/'+id)),id)});
 $('compareRun').onclick=guard(async()=>{if(!result||!scene)throw Error('Open a first result');const id=$('savedRuns').value,r=await api(purl('/results/'+id)),g=(await api(purl('/graph?revision='+r.input_hash))).graph;

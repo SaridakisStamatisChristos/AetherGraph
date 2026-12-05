@@ -8,6 +8,7 @@ from .paths import paths
 from .structure import structure, forest, flow
 from .verification import flow_check, forest_check, path_check, signed_check, rank_check, partition_check
 from .metrics import descriptive, centrality, pagerank, communities
+from .reference import structure_check, dfs_check
 
 METHODS={
     "traversal.bfs":("all",{"source","target","trace_limit"}),
@@ -58,6 +59,10 @@ def verify_result(graph,result):
             ok=p["source"]==o["source"] and p["target"]==o.get("target") and signed_check(graph,p,o["field"])
         elif m in ("traversal.bfs","shortest.dijkstra"):
             ok=p["source"]==o["source"] and p["target"]==o.get("target") and path_check(graph,p,o.get("field"))
+        elif m=="traversal.dfs":ok=p["source"]==o["source"] and p["target"]==o.get("target") and dfs_check(graph,p)
+        elif m=="structure.components":
+            ok=structure_check(graph,p)
+            if ok is None:return {"verified":False,"reason":"independent deletion oracle size budget"}
         elif m=="metrics.pagerank":ok=rank_check(graph,p,o)
         elif m.startswith("community."):ok=partition_check(graph,p,o)
         else: return {"verified":False,"reason":"independent witness not implemented for method"}

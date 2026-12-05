@@ -182,7 +182,7 @@ def create_app(workspace,port=8774):
             if not body.get("revision"):raise GraphError("explicit revision required")
             g=project(i).graph(body["revision"]);method=method or body.get("method")
             opts=body.get("options",{})
-            if method in ("@experiment","@replay") and not method.startswith("@"):raise GraphError("invalid job")
+            if not isinstance(method,str):raise GraphError("invalid job method")
             j=jobs.submit(g,method,opts,body.get("timeout",60));owners[j]=(i,method);persist(j)
         return {"job":j}
     @app.post("/api/v1/projects/{i}/runs")
