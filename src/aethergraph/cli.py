@@ -43,6 +43,8 @@ def main(argv=None):
             g,_,_=catalog()[a.template];Project.create(a.project,g);emit({"hash":g.hash});return 0
         if a.command=="import":
             o=read(a.mapping) if a.mapping else {}
+            if a.mapping and "nodes" in o and not Path(o["nodes"]).is_absolute():o["nodes"]=str(Path(a.mapping).resolve().parent/o["nodes"])
+            if a.format=="json":o["record_import"]=True
             if a.nodes:o["nodes"]=a.nodes
             if a.kind:o["kind"]=a.kind
             g=load_graph(a.file,a.format,o);Project.create(a.project,g);emit({"hash":g.hash});return 0

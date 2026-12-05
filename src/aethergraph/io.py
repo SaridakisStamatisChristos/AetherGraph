@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import tempfile
+from filelock import FileLock
 from defusedxml import ElementTree as ET
 from .model import GraphSpec, strict_json, canonical, digest, edit_graph
 from .errors import GraphError, Conflict
@@ -31,9 +32,14 @@ def write_json(path,d,overwrite=True):
 
 def load_graph(path,format="json",options=None):
     raw=read_bytes(path); options=options or {}
-    if format=="json": return GraphSpec(strict_json(raw))
+    if format=="json":
+        d=strict_json(raw)
+        if options.get("record_import") is True:
+            if not isinstance(d,dict):raise GraphError("graph object required")
+            d["provenance"]={"raw_sha256":hashlib.sha256(raw).hexdigest(),"format":"json","source_provenance":d.get("provenance",{})}
+        return GraphSpec(d)
     if format=="csv": d=csv_graph(raw,options)
-    elif format=="graphml": d=graphml(raw)
+    elif format=="graphml": d=graphml(raw,options)
     else: raise GraphError("unsupported import format")
     d["provenance"]={"raw_sha256":hashlib.sha256(raw).hexdigest(),"transform_sha256":digest(options),"format":format}
     return GraphSpec(d)
@@ -66,17 +72,19 @@ def convert(v,s,null):
 def csv_graph(raw,o):
     schema=o.get("attribute_schema",{}); mapping=o.get("edge_attributes",{}); nm=o.get("node_attributes",{}); null=o.get("null_marker","")
     def attrs(row,m):
-        return {k:convert(row[col],schema[k],null) for k,col in m.items()}
+        missing=o.get("missing_marker")
+        return {k:convert(row[col],schema[k],null) for k,col in m.items() if missing is None or row[col]!=missing}
     try:
         edges=[dict(id=r[o["edge_id"]],source=r[o["source"]],target=r[o["target"]],attributes=attrs(r,mapping)) for r in rows(raw)]
         if "nodes" in o:
-            nodes=[dict(id=r[o["node_id"]],attributes=attrs(r,nm)) for r in rows(read_bytes(o["nodes"]))]
+            nodes=[dict(id=r[o["node_id"]],label=r[o["node_label"]] if "node_label" in o else r[o["node_id"]],attributes=attrs(r,nm)) for r in rows(read_bytes(o["nodes"]))]
         elif o.get("discover_nodes") is True: nodes=[{"id":i} for i in sorted({e[k] for e in edges for k in ("source","target")})]
         else: raise GraphError("explicit node table or discovery required")
     except (KeyError,ValueError) as e: raise GraphError("CSV mapping/conversion failed: "+str(e)) from e
     return dict(schema="aether.graph/v1",kind=o["kind"],id=o.get("id","import"),attribute_schema=schema,nodes=nodes,edges=edges)
 
-def graphml(raw):
+def graphml(raw,options=None):
+    options=options or {}
     try: root=ET.fromstring(raw,forbid_dtd=True,forbid_entities=True,forbid_external=True)
     except Exception as e: raise GraphError("unsafe or malformed GraphML") from e
     ns="{http://graphml.graphdrawing.org/xmlns}"
@@ -104,17 +112,32 @@ def graphml(raw):
         if t=="node": nodes.append(dict(id=c.get("id"),attributes=a))
         else: edges.append(dict(id=c.get("id"),source=c.get("source"),target=c.get("target"),attributes=a))
     # GraphML is explicitly imported as multi, preserving every edge identity.
-    return dict(schema="aether.graph/v1",kind=g.get("edgedefault")+"_multi",id=g.get("id","import"),attribute_schema=schema,nodes=nodes,edges=edges)
+    kind=options.get("kind",g.get("edgedefault")+"_multi")
+    if not kind.startswith(g.get("edgedefault")+"_"):raise GraphError("GraphML direction mismatch")
+    annotations=options.get("attribute_schema",{})
+    for k,s in annotations.items():
+        if k not in schema or s.get("type")!=schema[k]["type"]:raise GraphError("GraphML annotation mismatch")
+        schema[k]=s
+    return dict(schema="aether.graph/v1",kind=kind,id=g.get("id","import"),attribute_schema=schema,nodes=nodes,edges=edges)
 
 def safe_path(root,relative):
-    root=Path(root).resolve(); p=Path(relative)
-    if not relative or p.is_absolute() or p.drive or "\\" in str(relative) or ":" in str(relative) or any(x in (".","..") for x in p.parts): raise GraphError("unsafe relative path")
-    candidate=root/p
-    if not candidate.resolve().is_relative_to(root): raise GraphError("workspace escape")
+    root=Path(root).resolve()
+    if not isinstance(relative,str) or not relative or "\\" in relative or ":" in relative or relative.startswith("/") or any(x in ("",".","..") for x in relative.split("/")):raise GraphError("unsafe relative path")
+    candidate=root
+    for part in relative.split("/"):
+        if part.endswith((".", " ")) or part.split(".")[0].upper() in {"CON","PRN","AUX","NUL",*(f"COM{i}" for i in range(1,10)),*(f"LPT{i}" for i in range(1,10))}:raise GraphError("unsafe Windows path")
+        if candidate.is_dir():
+            for child in candidate.iterdir():
+                if child.name.casefold()==part.casefold() and child.name!=part:raise GraphError("case-insensitive path collision")
+        candidate=candidate/part
+        if candidate.is_symlink() or getattr(candidate,"is_junction",lambda:False)():raise GraphError("symlink or junction forbidden")
+        if not candidate.resolve().is_relative_to(root):raise GraphError("workspace escape")
     return candidate
 
 class Project:
-    def __init__(self,root): self.root=Path(root).resolve()
+    def __init__(self,root):
+        self.root=Path(root).resolve()
+    def _lock(self):return FileLock(str(safe_path(self.root,".project.lock")),timeout=10)
     @classmethod
     def create(cls,root,graph):
         p=cls(root); p.root.mkdir(parents=True,exist_ok=False)
@@ -122,7 +145,7 @@ class Project:
         write_json(p.root/"project.json",dict(schema="aether.graph.project/v1",active=graph.hash,revisions=[dict(hash=graph.hash,parent=None)],runs=[]),False)
         return p
     def manifest(self):
-        m=strict_json(read_bytes(self.root/"project.json"))
+        m=strict_json(read_bytes(safe_path(self.root,"project.json")))
         if m.get("schema")!="aether.graph.project/v1": raise GraphError("unsupported project schema")
         return m
     def _blob(self,g):
@@ -136,17 +159,109 @@ class Project:
         if g.hash!=h: raise GraphError("corrupt graph hash")
         return g
     def commit(self,ops,expected_hash):
+        with self._lock():return self._commit(ops,expected_hash)
+    def _commit(self,ops,expected_hash):
         m=self.manifest()
         if m["active"]!=expected_hash: raise Conflict("stale revision")
         g=edit_graph(self.graph(expected_hash),ops,expected_hash); self._blob(g)
         if self.manifest()!=m: raise Conflict("concurrent manifest change")
         if g.hash!=expected_hash: m["revisions"].append(dict(hash=g.hash,parent=expected_hash))
-        m["active"]=g.hash; write_json(self.root/"project.json",m)
+        m["active"]=g.hash; write_json(safe_path(self.root,"project.json"),m)
         return g
     def record(self,result):
+        with self._lock():return self._record(result)
+    def _record(self,result):
         d=result.to_dict(); m=self.manifest()
         if d["input_hash"] not in {r["hash"] for r in m["revisions"]}: raise GraphError("unknown result revision")
         run=digest(d); path=safe_path(self.root,"runs/"+run+".json")
         if not path.exists(): write_json(path,d,False)
         if run not in m["runs"]: m["runs"].append(run); write_json(self.root/"project.json",m)
         return run
+
+    def navigate(self,revision,expected_hash):
+        with self._lock():
+            m=self.manifest()
+            if m["active"]!=expected_hash:raise Conflict("stale revision")
+            self.graph(revision);m["active"]=revision
+            write_json(safe_path(self.root,"project.json"),m)
+            return self.graph(revision)
+    def import_revision(self,graph,expected_hash):
+        with self._lock():
+            m=self.manifest()
+            if m["active"]!=expected_hash:raise Conflict("stale revision")
+            self._blob(graph)
+            if graph.hash not in {r["hash"] for r in m["revisions"]}:m["revisions"].append(dict(hash=graph.hash,parent=expected_hash))
+            provenance=graph.to_dict()["provenance"];source_id=digest(provenance)
+            source_path=safe_path(self.root,"sources/"+source_id+".json")
+            if not source_path.exists():write_json(source_path,provenance,False)
+            m.setdefault("sources",[]).append(dict(graph_hash=graph.hash,source_hash=source_id))
+            m["active"]=graph.hash;write_json(safe_path(self.root,"project.json"),m)
+            return graph
+
+def preview_import(path,format="json",options=None):
+    try:
+        g=load_graph(path,format,options)
+        d=g.to_dict()
+        return dict(valid=True,kind=g.kind,nodes=len(d["nodes"]),edges=len(d["edges"]),hash=g.hash,graph=d,diagnostics=[])
+    except (ValueError,TypeError,KeyError,OSError) as e:
+        return dict(valid=False,diagnostics=[dict(code="import_error",message=str(e))])
+
+def export_csv(graph,directory):
+    d=graph.to_dict();root=Path(directory);root.mkdir(parents=True,exist_ok=False)
+    fields=sorted(d["attribute_schema"]);missing="__AETHER_MISSING__";null="__AETHER_NULL__"
+    mapped={k:"attribute:"+k for k in fields}
+    def value(x):
+        if x is None:return null
+        if type(x) is bool:return "true" if x else "false"
+        return str(x)
+    for name,base,records in (("nodes.csv",["id","label"],d["nodes"]),("edges.csv",["id","source","target"],d["edges"])):
+        buf=io.StringIO(newline="");writer=csv.DictWriter(buf,fieldnames=base+list(mapped.values()));writer.writeheader()
+        for rec in records:
+            a=rec["attributes"]
+            if any(type(x) is str and x in (missing,null) for x in a.values()):raise GraphError("CSV sentinel collision")
+            writer.writerow({**{k:rec[k] for k in base},**{mapped[k]:value(a[k]) if k in a else missing for k in fields}})
+        atomic(root/name,buf.getvalue().encode("utf-8"),False)
+    options=dict(kind=d["kind"],id=d["id"],attribute_schema=d["attribute_schema"],edge_id="id",source="source",target="target",node_id="id",node_label="label",nodes="nodes.csv",edge_attributes=mapped,node_attributes=mapped,missing_marker=missing,null_marker=null)
+    write_json(root/"mapping.json",options,False)
+    return options
+
+def export_graphml(graph,path):
+    from xml.etree import ElementTree as XML
+    d=graph.to_dict();namespace="http://graphml.graphdrawing.org/xmlns"
+    XML.register_namespace("",namespace);tag=lambda name:"{"+namespace+"}"+name
+    root=XML.Element(tag("graphml"));types={"int64":"long","float64":"double","bool":"boolean","text":"string"}
+    keys={}
+    for i,(name,s) in enumerate(sorted(d["attribute_schema"].items())):
+        key="k"+str(i);keys[name]=key
+        XML.SubElement(root,tag("key"),{"id":key,"for":"all","attr.name":name,"attr.type":types[s["type"]]})
+    g=XML.SubElement(root,tag("graph"),{"id":d["id"],"edgedefault":"directed" if graph.directed else "undirected"})
+    for name,records in (("node",d["nodes"]),("edge",d["edges"])):
+        for r in records:
+            if name=="node" and r["label"]!=r["id"]:raise GraphError("GraphML subset cannot preserve display label; export JSON")
+            attrs={k:r[k] for k in (("id",) if name=="node" else ("id","source","target"))}
+            el=XML.SubElement(g,tag(name),attrs)
+            for k,v in r["attributes"].items():
+                if v is None:raise GraphError("GraphML subset cannot represent explicit null; export JSON")
+                child=XML.SubElement(el,tag("data"),{"key":keys[k]});child.text=("true" if v else "false") if type(v) is bool else str(v)
+    # Graph kind and units are explicit companion metadata, not inferred.
+    atomic(path,XML.tostring(root,encoding="utf-8",xml_declaration=True),False)
+    return {"kind":graph.kind,"attribute_schema":d["attribute_schema"]}
+
+def backup_project(project,destination):
+    import shutil
+    destination=Path(destination)
+    if destination.exists():raise FileExistsError(destination)
+    with project._lock():
+        m=project.manifest()
+        destination.mkdir(parents=True,exist_ok=False)
+        for folder in ("graphs","runs","sources"):
+            src=safe_path(project.root,folder)
+            if not src.exists():continue
+            for p in src.iterdir():
+                safe_path(project.root,folder+"/"+p.name)
+                if not p.is_file():raise GraphError("unexpected project entry")
+                atomic(destination/folder/p.name,read_bytes(p),False)
+        write_json(destination/"project.json",m,False)
+    restored=Project(destination)
+    for rev in m["revisions"]:restored.graph(rev["hash"])
+    return restored
