@@ -2,6 +2,7 @@
 import multiprocessing as mp
 import time
 import uuid
+from .model import canonical,strict_json
 from collections import deque
 from .model import GraphSpec
 from .sdk import MethodRequest,run_algorithm
@@ -9,7 +10,15 @@ from .errors import GraphError
 
 def _worker(conn,graph,method,options):
     try:
-        r=run_algorithm(GraphSpec(graph),MethodRequest(method,options)).to_dict()
+        g=GraphSpec(graph)
+        if method=="@experiment":
+            from .experiments import run_experiment
+            r=run_experiment(g,options)
+        elif method=="@replay":
+            from .experiments import replay
+            r=replay(g,options["events"],options["queries"])
+        else:r=run_algorithm(g,MethodRequest(method,options)).to_dict()
+        if len(canonical(r).encode("utf-8"))>16*1024*1024:raise GraphError("job result output budget exceeded")
         conn.send(("completed",r))
     except Exception as e:conn.send(("failed",{"reason":str(e),"type":type(e).__name__}))
     finally:conn.close()
@@ -19,6 +28,7 @@ class Jobs:
         self.ctx=mp.get_context("spawn");self.pending=deque();self.records={};self.active=None;self.max_pending=max_pending
     def submit(self,graph,method,options,timeout=60):
         self.poll()
+        if len(self.records)>=1000:raise GraphError("job history limit; restart local server")
         if type(timeout) not in (int,float) or not 0<timeout<=600:raise GraphError("invalid timeout")
         if self.active and len(self.pending)>=self.max_pending:raise GraphError("queue full")
         i=uuid.uuid4().hex; self.records[i]={"id":i,"status":"queued","graph_hash":graph.hash}

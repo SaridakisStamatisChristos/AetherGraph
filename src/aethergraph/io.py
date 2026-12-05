@@ -265,3 +265,10 @@ def backup_project(project,destination):
     restored=Project(destination)
     for rev in m["revisions"]:restored.graph(rev["hash"])
     return restored
+
+    # Scene preferences are not part of graph identity.
+def set_scene_preferences(project,revision,prefs):
+    with project._lock():
+        project.graph(revision)
+        m=project.manifest();m.setdefault("scenes",{})[revision]=prefs
+        write_json(safe_path(project.root,"project.json"),m)
