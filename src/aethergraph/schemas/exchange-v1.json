@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "graph_hash",
+    "files"
+  ],
+  "properties": {
+    "schema": {
+      "const": "aether.graph.exchange/v1"
+    },
+    "graph_hash": {
+      "type": "string"
+    },
+    "files": {
+      "type": "object",
+      "required": [
+        "graph.json"
+      ],
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "tick",
+    "sequence",
+    "event_id",
+    "expected_hash",
+    "operations"
+  ],
+  "properties": {
+    "schema": {
+      "const": "aether.graph.event/v1"
+    },
+    "tick": {
+      "type": "integer"
+    },
+    "sequence": {
+      "type": "integer"
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]+$"
+    },
+    "expected_hash": {
+      "type": "string"
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,130 @@
+name: Native A-F release qualification
+# Integrated follow-up candidate; all gates retained.
+on:
+  push:
+    branches: ['implementation/**']
+    paths: ['.github/workflows/qualification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build exact wheelhouse
+        run: python scripts/wheelhouse.py prepare qualification-output/wheelhouse --test
+      - name: Native Ubuntu offline installation
+        if: runner.os == 'Linux'
+        env:
+          PYTHONPATH: ${{ github.workspace }}/scripts/offline_guard
+          PIP_NO_INDEX: '1'
+        run: bash install.sh --wheelhouse qualification-output/wheelhouse
+      - name: Native Windows offline installation
+        if: runner.os == 'Windows'
+        env:
+          PYTHONPATH: ${{ github.workspace }}/scripts/offline_guard
+          PIP_NO_INDEX: '1'
+        shell: pwsh
+        run: ./install.ps1 -Wheelhouse qualification-output/wheelhouse
+      - name: Set installed interpreter
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then echo "VENV_PY=$GITHUB_WORKSPACE/.venv/Scripts/python.exe" >> "$GITHUB_ENV"; else echo "VENV_PY=$GITHUB_WORKSPACE/.venv/bin/python" >> "$GITHUB_ENV"; fi
+      - name: Runtime SBOM and offline installed-wheel smoke
+        shell: bash
+        env:
+          PYTHONPATH: ${{ github.workspace }}/scripts/offline_guard
+          PIP_NO_INDEX: '1'
+        run: |
+          "$VENV_PY" scripts/provenance.py qualification-output/provenance
+          "$VENV_PY" scripts/qualification.py qualification-output
+          "$VENV_PY" -m pip --disable-pip-version-check install --no-index --find-links qualification-output/wheelhouse -r requirements-test-lock.txt
+          "$VENV_PY" -m pip check
+          "$VENV_PY" scripts/api_contract.py --check docs/openapi.json
+      - name: Provision Chromium test browser
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then "$VENV_PY" -m playwright install --with-deps chromium; else "$VENV_PY" -m playwright install chromium; fi
+      - name: Run unit, property, exhaustive and real browser tests offline
+        shell: bash
+        env:
+          PYTHONPATH: ${{ github.workspace }}/scripts/offline_guard
+          AETHERGRAPH_BROWSER_EVIDENCE: ${{ github.workspace }}/qualification-output/browser
+        run: |
+          "$VENV_PY" -m pytest -q -ra --junitxml=qualification-output/junit.xml
+      - name: Provision optional FFmpeg for required CI video gate
+        if: runner.os == 'Linux' && matrix.python == '3.11'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Native scientific gallery and video
+        if: runner.os == 'Linux' && matrix.python == '3.11'
+        shell: bash
+        env:
+          PYTHONPATH: ${{ github.workspace }}/scripts/offline_guard
+        run: |
+          ffmpeg -version
+          ffprobe -version
+          "$VENV_PY" scripts/gallery.py qualification-output/gallery
+          "$VENV_PY" -c 'import json; d=json.load(open("qualification-output/gallery/video-evidence.json")); assert int(d["nb_read_frames"])==60'
+      - name: Preserve exact candidate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.os }}-py${{ matrix.python }}
+          if-no-files-found: warn
+          path: |
+            qualification-output/installed-smoke.json
+            qualification-output/junit.xml
+            qualification-output/provenance/
+            qualification-output/browser/
+            qualification-output/gallery/
+            qualification-output/wheelhouse/wheelhouse.json
+            qualification-output/wheelhouse/aethergraph-*.whl
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements-lock.txt .
+      - run: python benchmarks/runner.py --out qualification-output/benchmark.json --target
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-raw
+          path: qualification-output/benchmark.json
+  vulnerability:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pip-audit==2.9.0
+      - run: mkdir -p qualification-output
+      - name: Audit exact runtime lock
+        run: pip-audit -r requirements-lock.txt --no-deps --disable-pip --format json --output qualification-output/vulnerability.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulnerability-audit
+          path: qualification-output/vulnerability.json

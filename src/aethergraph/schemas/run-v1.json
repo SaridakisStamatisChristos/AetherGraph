@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "method",
+    "method_version",
+    "provider",
+    "provider_version",
+    "input_hash",
+    "view_hash",
+    "options_hash",
+    "options",
+    "operation",
+    "scientific_status",
+    "data",
+    "duration_seconds"
+  ],
+  "properties": {
+    "schema": {
+      "const": "aether.graph.result/v1"
+    },
+    "method": {
+      "type": "string"
+    },
+    "method_version": {
+      "type": "string"
+    },
+    "provider": {
+      "type": "string"
+    },
+    "provider_version": {
+      "type": "string"
+    },
+    "input_hash": {
+      "type": "string"
+    },
+    "view_hash": {
+      "type": "string"
+    },
+    "options_hash": {
+      "type": "string"
+    },
+    "options": {
+      "type": "object"
+    },
+    "operation": {
+      "enum": [
+        "completed",
+        "validation_error",
+        "unsupported",
+        "timeout",
+        "cancelled",
+        "failed"
+      ]
+    },
+    "scientific_status": {
+      "enum": [
+        "exact_witness_checked",
+        "numeric_residual_checked",
+        "provider_result_only",
+        "heuristic",
+        "approximate",
+        "undefined",
+        "not_applicable"
+      ]
+    },
+    "data": {
+      "type": "object"
+    },
+    "duration_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "verification": {
+      "type": "object"
+    },
+    "exact_integer_paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "environment": {
+      "type": "object"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
