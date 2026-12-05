@@ -8,7 +8,7 @@ from .paths import paths
 from .structure import structure, forest, flow
 from .verification import flow_check, forest_check, path_check, signed_check, rank_check, partition_check
 from .metrics import descriptive, centrality, pagerank, communities
-from .reference import structure_check, dfs_check
+from .reference import structure_check, dfs_check, centrality_check, descriptive_check
 
 METHODS={
     "traversal.bfs":("all",{"source","target","trace_limit"}),
@@ -63,6 +63,12 @@ def verify_result(graph,result):
         elif m=="structure.components":
             ok=structure_check(graph,p)
             if ok is None:return {"verified":False,"reason":"independent deletion oracle size budget"}
+        elif m=="metrics.centrality":
+            ok=centrality_check(graph,p)
+            if ok is None:return {"verified":False,"reason":"independent centrality oracle size budget"}
+        elif m=="metrics.descriptive":
+            ok=descriptive_check(graph,p,o)
+            if ok is None:return {"verified":False,"reason":"independent wedge oracle work budget"}
         elif m=="metrics.pagerank":ok=rank_check(graph,p,o)
         elif m.startswith("community."):ok=partition_check(graph,p,o)
         else: return {"verified":False,"reason":"independent witness not implemented for method"}
@@ -92,7 +98,7 @@ def run_algorithm(graph,request):
     check=verify_result(graph,GraphResult.from_dict(r))
     if check["verified"]:
         float_domain=any(s["type"]=="float64" for s in graph.to_dict()["attribute_schema"].values())
-        r["scientific_status"]="numeric_residual_checked" if float_domain else "exact_witness_checked"
+        r["scientific_status"]="numeric_residual_checked" if float_domain or m.startswith("metrics.") else "exact_witness_checked"
     if m.startswith("community."): r["scientific_status"]="heuristic" if p["modularity"] is not None else "undefined"
     if m=="metrics.pagerank": r["scientific_status"]="numeric_residual_checked" if check["verified"] and p["values"] else "undefined" if not p["values"] else "provider_result_only"
     r["verification"]=check

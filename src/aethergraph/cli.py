@@ -23,6 +23,9 @@ def main(argv=None):
     q=sub.add_parser("new");q.add_argument("project");q.add_argument("--template",default="shortest-paths")
     q=sub.add_parser("import");q.add_argument("project");q.add_argument("file");q.add_argument("--format",default="json");q.add_argument("--mapping");q.add_argument("--nodes");q.add_argument("--kind")
     q=sub.add_parser("validate");q.add_argument("project")
+    q=sub.add_parser("archive");q.add_argument("project");q.add_argument("--out",required=True)
+    q=sub.add_parser("restore");q.add_argument("archive");q.add_argument("destination")
+    q=sub.add_parser("migrate-copy");q.add_argument("project");q.add_argument("destination")
     q=sub.add_parser("run");q.add_argument("project");q.add_argument("method");q.add_argument("--options");q.add_argument("--out")
     q=sub.add_parser("verify");q.add_argument("project");q.add_argument("result")
     q=sub.add_parser("experiment");q.add_argument("project");q.add_argument("--spec",required=True);q.add_argument("--out");q.add_argument("--checkpoint");q.add_argument("--resume")
@@ -60,8 +63,19 @@ def main(argv=None):
             import uvicorn
             from .server import create_app
             uvicorn.run(create_app(a.workspace,a.port),host="127.0.0.1",port=a.port);return 0
+        if a.command=="restore":
+            from .archive import restore_archive
+            emit(restore_archive(a.archive,a.destination));return 0
         project=Project(a.project);g=project.graph()
-        if a.command=="validate":emit({"valid":True,"hash":g.hash})
+        if a.command=="validate":
+            from .archive import validate_project
+            emit(validate_project(project))
+        elif a.command=="archive":
+            from .archive import write_archive
+            emit({"path":str(write_archive(project,a.out))})
+        elif a.command=="migrate-copy":
+            from .archive import migrate_copy
+            emit(migrate_copy(project,a.destination))
         elif a.command=="run":
             r=run_algorithm(g,MethodRequest(a.method,read(a.options) if a.options else {}))
             if a.out:write_json(a.out,r.to_wire(),False)
