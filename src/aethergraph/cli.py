@@ -39,8 +39,10 @@ def main(argv=None):
     a=p.parse_args(argv)
     try:
         if a.command=="doctor":
-            import networkx
-            emit(dict(python=sys.version.split()[0],networkx=networkx.__version__,ffmpeg=bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),methods=list_methods()));return 0
+            import networkx,platform,importlib.metadata
+            from .model import MAX_N,MAX_E
+            names=("networkx","numpy","scipy","matplotlib","defusedxml","fastapi","uvicorn","filelock","psutil")
+            emit(dict(python=sys.version.split()[0],platform=platform.platform(),networkx=networkx.__version__,dependencies={n:importlib.metadata.version(n) for n in names},ffmpeg=bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),graph_limits={"nodes":MAX_N,"edges":MAX_E},worker={"start_method":"spawn","memory_bytes":512*1024*1024},methods=list_methods()));return 0
         if a.command=="methods":emit(list_methods());return 0
         if a.command=="examples":
             from .examples import export_examples
