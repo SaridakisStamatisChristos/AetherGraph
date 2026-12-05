@@ -1,4 +1,5 @@
 name: Native A-F release qualification
+# Integrated follow-up candidate; all gates retained.
 on:
   push:
     branches: ['implementation/**']

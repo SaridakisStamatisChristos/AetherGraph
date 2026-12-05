@@ -14,7 +14,7 @@ AetherGraph uses an immutable canonical graph model, exact integer-aware JSON, i
 
 ![Computed parallel-edge example](docs/gallery/parallel.svg)
 
-These are actual SVG exports from the pinned-dependency CI run [47503249260](https://github.com/SaridakisStamatisChristos/AetherGraph/actions/runs/47503249260), not mockups. Layout coordinates are abstract, not physical measurements. Scientific values and provenance remain in the result files; display approximations do not replace exact values.
+These are actual SVG exports from the pinned-dependency CI run [47517024396](https://github.com/SaridakisStamatisChristos/AetherGraph/actions/runs/47517024396), not mockups. Layout coordinates are abstract, not physical measurements. Scientific values and provenance remain in the result files; display approximations do not replace exact values.
 
 ## Install and start
 
@@ -95,4 +95,4 @@ The numeric contracts distinguish zero, absent attributes and unreachable result
 
 ## Qualification and distribution
 
-The release matrix tests the installed wheel and native offline installers on Windows/Ubuntu and Python 3.11/3.12. Scientific oracle, browser, raw benchmark, gallery/video and provenance results are retained in Actions artifacts. A passing scoped test alone is not release qualification. Project license selection remains an owner decision; third-party notices do not grant rights to the project itself. No tag or automatic release is authorized.
+Saved experiment/replay analyses, terminal job history and timeline keyframes travel with project archives. The release matrix tests the installed wheel and native offline installers on Windows/Ubuntu and Python 3.11/3.12. Scientific oracle, browser, raw benchmark, gallery/video and provenance results are retained in Actions artifacts. A passing scoped test alone is not release qualification. Project license selection remains an owner decision; third-party notices do not grant rights to the project itself. No tag or automatic release is authorized.

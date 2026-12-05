@@ -301,6 +301,52 @@
         "summary": "Create"
       }
     },
+    "/api/v1/projects/{i}/analyses/{aid}": {
+      "get": {
+        "operationId": "analysis_api_v1_projects__i__analyses__aid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "i",
+            "required": true,
+            "schema": {
+              "title": "I",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "title": "Aid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analysis"
+      }
+    },
     "/api/v1/projects/{i}/animation": {
       "post": {
         "operationId": "animation_api_v1_projects__i__animation_post",
