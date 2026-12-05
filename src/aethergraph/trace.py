@@ -16,6 +16,7 @@ def traversal_trace(graph,data):
                 edge=edges[e["edge"]];u=edge["source"]
                 if not graph.directed and u==v:u=edge["target"]
                 if u not in discovered or u==v or (graph.directed and edge["target"]!=v) or v not in (edge["source"],edge["target"]) or discovered[u]+1!=e["distance"]:raise GraphError("invalid trace discovery")
+                if "parent" in e and e["parent"]!=u:raise GraphError("trace parent mismatch")
                 parents[v]=[u,e["edge"]]
             discovered[v]=e["distance"]
         elif kind=="examine":

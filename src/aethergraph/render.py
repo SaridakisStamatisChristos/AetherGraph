@@ -72,7 +72,7 @@ def build_scene(graph, result=None, layout="circular",seed=0,pinned=None,theme="
     for e in d["edges"]:
         pair=tuple(sorted((e["source"],e["target"])));groups.setdefault(pair,[]).append(e["id"])
     colors=THEMES[theme]; nodes=[]; edges=[]
-    max_metric=max([v for v in metric.values() if v is not None and v>=0]+[1])
+    max_metric=max([v for v in metric.values() if v is not None and v>0],default=1)
     for n in d["nodes"]:
         v=n["id"]; val=metric.get(v)
         nodes.append(dict(id=v,label=n["label"],position=p[v],area=(220 if len(d['nodes'])<=20 else 90)+410*val/max_metric if val is not None and val>=0 else (220 if len(d['nodes'])<=20 else 90),selected=v in active,metric=val,community=membership.get(v)))
@@ -84,6 +84,7 @@ def build_scene(graph, result=None, layout="circular",seed=0,pinned=None,theme="
     if r:
         scene["summary"]={k:data[k] for k in ("distance","outcome","value","total","modularity","residual") if k in data and isinstance(data[k],(int,float,str))}
         if membership:scene["summary"]["communities"]=len(set(membership.values()))
+        if metric:scene["legend"]+="; node area linear, max "+format_number(max_metric)
         field=r["options"].get("field")
         if field:scene["edge_field"]=field
     scene["scene_hash"]=digest(scene)
@@ -177,7 +178,7 @@ def animate(graph,result,directory,frames=60,fps=30,keyframes=None,cancelled=Non
     r=result.to_dict(); trace=r["data"].get("trace",[]); manifest=dict(schema="aether.graph.frames/v1",graph_hash=graph.hash,frames=[],fps=fps,complete=False,mode="recorded_trace" if trace else "result_reveal")
     scene=build_scene(graph,result,**scene_opts)
     from .timeline import presentation_tracks,frame_scene
-    tracks=presentation_tracks(keyframes or [],frames,[n["id"] for n in scene["nodes"]]);manifest["keyframes"]=keyframes or [];manifest["width"]=scene["width"];manifest["height"]=scene["height"]
+    tracks=presentation_tracks(keyframes or [],frames,[n["id"] for n in scene["nodes"]]);manifest["keyframes"]=keyframes or [];manifest["width"]=scene["width"];manifest["height"]=scene["height"];manifest["scene_hash"]=scene["scene_hash"];manifest["result_hash"]=digest(r);manifest["theme"]=scene["theme"];manifest["layout"]=scene["layout"];manifest["seed"]=scene["seed"]
     try:
         for i in range(frames):
             if cancelled is not None and cancelled():return manifest

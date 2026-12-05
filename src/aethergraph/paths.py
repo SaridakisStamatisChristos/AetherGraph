@@ -39,7 +39,7 @@ def paths(graph, method, source, target=None, field=None, trace_limit=10000):
             for v,i,w in adj[u]:
                 event("examine",edge=i,node=v)
                 if v not in dist:
-                    dist[v]=dist[u]+1; pred[v]=(u,i); q.append(v); event("discover",node=v,edge=i,distance=dist[v])
+                    dist[v]=dist[u]+1; pred[v]=(u,i); q.append(v); event("discover",node=v,edge=i,parent=u,distance=dist[v])
             event("finish",node=u)
     elif method=="dfs":
         order=[source]; stack=[(source,iter(adj[source]))]
@@ -50,7 +50,7 @@ def paths(graph, method, source, target=None, field=None, trace_limit=10000):
                 event("finish",node=u); stack.pop(); continue
             event("examine",edge=i,node=v)
             if v not in dist:
-                pred[v]=(u,i); dist[v]=dist[u]+1; order.append(v); event("discover",node=v,edge=i,distance=dist[v]); stack.append((v,iter(adj[v])))
+                pred[v]=(u,i); dist[v]=dist[u]+1; order.append(v); event("discover",node=v,edge=i,parent=u,distance=dist[v]); stack.append((v,iter(adj[v])))
     elif method=="dijkstra":
         q=[(0,source)]; done=set()
         while q:
@@ -60,7 +60,7 @@ def paths(graph, method, source, target=None, field=None, trace_limit=10000):
             for v,i,w in adj[u]:
                 cand=add(du,w); event("examine",edge=i,node=v)
                 if v not in dist or cand<dist[v]:
-                    old=dist.get(v); dist[v]=cand; pred[v]=(u,i); heapq.heappush(q,(cand,v)); event("relax",edge=i,node=v,before=old,after=cand)
+                    old=dist.get(v); dist[v]=cand; pred[v]=(u,i); heapq.heappush(q,(cand,v)); event("relax",edge=i,node=v,parent=u,before=old,after=cand)
     elif method=="bellman_ford":
         arcs=[(u,v,i,w) for u,items in adj.items() for v,i,w in items]
         if len(adj)*len(arcs)>10_000_000: raise GraphError("Bellman-Ford work budget exceeded")
@@ -70,7 +70,7 @@ def paths(graph, method, source, target=None, field=None, trace_limit=10000):
                 if u not in dist: continue
                 cand=add(dist[u],w)
                 if v not in dist or cand<dist[v]:
-                    old=dist.get(v); dist[v]=cand; pred[v]=(u,i); changed=True; event("relax",edge=i,node=v,before=old,after=cand)
+                    old=dist.get(v); dist[v]=cand; pred[v]=(u,i); changed=True; event("relax",edge=i,node=v,parent=u,before=old,after=cand)
             if not changed: break
         for u,v,i,w in arcs:
             if u in dist and (v not in dist or add(dist[u],w)<dist[v]): affected.add(v)

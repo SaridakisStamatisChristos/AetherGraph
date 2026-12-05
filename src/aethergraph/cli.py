@@ -84,8 +84,8 @@ def main(argv=None):
             r=GraphResult.from_dict(read(a.result));g=project.graph(r.to_dict()["input_hash"]);check=verify_result(g,r);emit(check);return 0 if check["verified"] else 5
         elif a.command=="experiment":
             from .wire import encode_result
-            result=run_experiment(g,read(a.spec),checkpoint=(lambda r:write_json(a.checkpoint,r)) if a.checkpoint else None,resume=read(a.resume) if a.resume else None)
-            project.record_analysis("experiment",g.hash,read(a.spec),result)
+            spec=read(a.spec);result=run_experiment(g,spec,checkpoint=(lambda r:write_json(a.checkpoint,r)) if a.checkpoint else None,resume=read(a.resume) if a.resume else None)
+            project.record_analysis("experiment",g.hash,spec,result)
             result=encode_result(result)
             if a.out:write_json(a.out,result,False)
             emit(result)
