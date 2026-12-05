@@ -93,6 +93,9 @@ def verify_result(graph,result):
         elif m=="metrics.pagerank":ok=rank_check(graph,p,o)
         elif m.startswith("community."):ok=partition_check(graph,p,o)
         else: return {"verified":False,"reason":"independent witness not implemented for method"}
+        if ok and m in ("traversal.bfs","traversal.dfs"):
+            from .trace import traversal_trace
+            traversal_trace(graph,p)
         return {"verified":bool(ok),"reason":None if ok else "witness rejected"}
     except (KeyError,TypeError,ValueError,ArithmeticError): return {"verified":False,"reason":"malformed witness"}
 

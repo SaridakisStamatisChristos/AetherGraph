@@ -3,6 +3,7 @@ from itertools import product
 import time
 from .model import digest, edit_graph, GraphSpec
 from .sdk import run_algorithm, MethodRequest
+from .comparison import semantic_diff, summarize_trials
 from .generators import make_graph
 from .errors import GraphError, Conflict
 
@@ -23,8 +24,8 @@ def replay(base,events,queries,budget=1000,progress=None,cancelled=None):
         if e.get("expected_hash")!=current.hash: raise Conflict("event parent hash mismatch")
         ops=e.get("operations")
         if ops is None: ops=[{k:v for k,v in e.items() if k not in ("tick","sequence","event_id","expected_hash")}]
-        current=edit_graph(current,ops,current.hash); elapsed=time.perf_counter()-start
-        records.append(snapshot(*k,current,elapsed)); seen.add(e["event_id"]); previous=k
+        prior=current;current=edit_graph(current,ops,current.hash); elapsed=time.perf_counter()-start
+        row=snapshot(*k,current,elapsed);row["diff"]=semantic_diff(prior,current);records.append(row); seen.add(e["event_id"]); previous=k
         if progress is not None:progress(len(records)-1,len(events))
     return records
 
@@ -63,30 +64,56 @@ def run_experiment(graph,spec,checkpoint=None,resume=None,progress=None,cancelle
         for rep in range(reps):
             seed=int(digest([identity,idx,rep,"graph"])[:8],16)
             plan.append(dict(index=idx,replicate=rep,seed=seed,parameters=dict(zip(keys,vals))))
-    trials=[];start=time.monotonic()
+    def trial_graph(row):
+        return graph if "generator" not in spec else make_graph(dict(spec["generator"],**row["parameters"],seed=row["seed"]))
+    def trial_options(row,j,m):
+        opts=dict(m.get("options",{}))
+        if "generator" not in spec:opts.update(row["parameters"])
+        if m["method"]=="community.louvain" and "seed" not in opts:opts["seed"]=int(digest([identity,row["index"],row["replicate"],j,"algorithm"])[:8],16)
+        return opts
+    trials=[];start=time.perf_counter()
     if resume is not None:
         resume=decode_result(resume)
         if resume.get("id")!=identity or digest(resume.get("trials"))!=resume.get("checkpoint_hash"):raise GraphError("checkpoint identity or integrity mismatch")
         trials=resume["trials"]
         if not isinstance(trials,list) or len(trials)>count:raise GraphError("checkpoint trial count")
         for r,p in zip(trials,plan):
-            if any(r.get(k)!=v for k,v in p.items()) or r.get("status") not in ("completed","failed"):raise GraphError("checkpoint trial mismatch")
+            if not isinstance(r,dict) or any(r.get(k)!=v for k,v in p.items()) or r.get("status") not in ("completed","failed"):raise GraphError("checkpoint trial mismatch")
+            try:g=trial_graph(p)
+            except (ValueError,ArithmeticError,KeyError,TypeError):
+                if r["status"]!="failed" or "results" in r:raise GraphError("checkpoint generation mismatch")
+                continue
+            if g is None:
+                if r["status"]!="failed" or "results" in r:raise GraphError("checkpoint graph missing")
+                continue
+            if r.get("graph_hash")!=g.hash or len(r.get("results",[]))!=len(methods):raise GraphError("checkpoint graph or method count mismatch")
+            for j,(saved,m) in enumerate(zip(r["results"],methods)):
+                if saved.get("method")!=m["method"] or saved.get("status") not in ("completed","failed"):raise GraphError("checkpoint method mismatch")
+                try:fresh=run_algorithm(g,MethodRequest(m["method"],trial_options(p,j,m))).to_dict()
+                except (ValueError,ArithmeticError,KeyError,TypeError):
+                    if saved["status"]!="failed":raise GraphError("checkpoint failure mismatch")
+                    continue
+                if saved["status"]!="completed":raise GraphError("checkpoint falsely reports method failure")
+                d=saved["result"]
+                for key in ("input_hash","view_hash","method","options","options_hash","data","scientific_status","verification"):
+                    if digest(fresh[key])!=digest(d.get(key)):raise GraphError("checkpoint scientific result mismatch: "+key)
+            if (r["status"]=="completed")!=all(x["status"]=="completed" for x in r["results"]):raise GraphError("checkpoint status mismatch")
+            if "result" in r and (len(r["results"])!=1 or r["result"]!=r["results"][0].get("result")):raise GraphError("checkpoint result alias mismatch")
     def report(status):
         completed=sum(r["status"]=="completed" for r in trials)
-        return dict(id=identity,trials=trials.copy(),remaining=count-len(trials),status=status,checkpoint_hash=digest(trials),counts={"completed":completed,"failed":len(trials)-completed,"planned":count})
+        return dict(id=identity,trials=trials.copy(),remaining=count-len(trials),status=status,checkpoint_hash=digest(trials),summary=summarize_trials(trials),counts={"completed":completed,"failed":len(trials)-completed,"planned":count})
     for row in plan[len(trials):]:
         if cancelled is not None and cancelled():return report("cancelled")
-        if time.monotonic()-start>=budget:return report("budget_exhausted")
+        if time.perf_counter()-start>=budget:return report("budget_exhausted")
         row=dict(row);params=row["parameters"]
         try:
-            g=graph if "generator" not in spec else make_graph(dict(spec["generator"],**params,seed=row["seed"]))
+            g=trial_graph(row)
             if g is None:raise GraphError("graph required")
             row["graph_hash"]=g.hash;results=[]
             for j,m in enumerate(methods):
-                opts=dict(m.get("options",{}))
-                if "generator" not in spec:opts.update(params)
-                if m["method"]=="community.louvain" and "seed" not in opts:
-                    opts["seed"]=int(digest([identity,row["index"],row["replicate"],j,"algorithm"])[:8],16)
+                if cancelled is not None and cancelled():return report("cancelled")
+                if time.perf_counter()-start>=budget:return report("budget_exhausted")
+                opts=trial_options(row,j,m)
                 try:
                     result=run_algorithm(g,MethodRequest(m["method"],opts)).to_dict()
                     results.append(dict(method=m["method"],status="completed",result=result))

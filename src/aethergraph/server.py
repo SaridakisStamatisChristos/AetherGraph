@@ -72,6 +72,9 @@ def create_app(workspace,port=8774):
         row=strict_json(read_bytes(path))
         if row.get("status") in ("queued","running"):
             row.update(status="failed",detail={"reason":"server restarted before job completed"});write_json(path,row)
+        if row.get("status") in ("completed","failed","cancelled","timeout") and re.fullmatch(r"[A-Za-z0-9_-]{1,80}",row.get("project","")):
+            p=Project(safe_path(root,row["project"]))
+            if (p.root/"project.json").is_file():p.record_operation(row)
         saved[row["id"]]=row
     def file_hash(path):
         h=hashlib.sha256()
@@ -118,7 +121,9 @@ def create_app(workspace,port=8774):
                 r.update(jobs.records[j])
         # Persist only state transitions, not every poll.
         if saved.get(j)!=r:
-            saved[j]=r;write_json(safe_path(jobroot,j+".json"),r)
+            write_json(safe_path(jobroot,j+".json"),r)
+            if r["status"] in ("completed","failed","cancelled","timeout"):project(i).record_operation(r)
+            saved[j]=r
         return r
     def public_job(r):
         out=dict(r)

@@ -187,6 +187,25 @@ class Project:
         if run not in m["runs"]: m["runs"].append(run); write_json(self.root/"project.json",m)
         return run
 
+    def record_operation(self,job):
+        """Append a terminal job envelope separately from scientific run files."""
+        if job.get("status") not in ("completed","failed","cancelled","timeout"):raise GraphError("terminal operation required")
+        import re
+        jid=job.get("id","")
+        if not re.fullmatch(r"[a-f0-9]{32}",jid):raise GraphError("invalid job identity")
+        with self._lock():
+            m=self.manifest()
+            if job["graph_hash"] not in {r["hash"] for r in m["revisions"]}:raise GraphError("unknown operation revision")
+            path=safe_path(self.root,"operations/"+jid+".json")
+            envelope={k:job[k] for k in ("id","status","method","graph_hash","run_id","progress","peak_rss_bytes") if k in job}
+            if job["status"]!="completed":envelope["detail"]=job.get("detail")
+            if path.exists():
+                if strict_json(read_bytes(path))!=envelope:raise GraphError("terminal operation conflict")
+            else:write_json(path,envelope,False)
+            ids=m.setdefault("operations",[])
+            if jid not in ids:ids.append(jid);write_json(safe_path(self.root,"project.json"),m)
+        return jid
+
     def navigate(self,revision,expected_hash):
         with self._lock():
             m=self.manifest()
@@ -263,7 +282,7 @@ def backup_project(project,destination):
     with project._lock():
         m=project.manifest()
         destination.mkdir(parents=True,exist_ok=False)
-        for folder in ("graphs","runs","sources"):
+        for folder in ("graphs","runs","sources","operations"):
             src=safe_path(project.root,folder)
             if not src.exists():continue
             for p in src.iterdir():
