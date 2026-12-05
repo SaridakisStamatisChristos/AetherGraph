@@ -7,7 +7,7 @@ name = "aethergraph"
 version = "0.1.0"
 description = "Local-first scientific graph and network laboratory"
 requires-python = ">=3.11,<3.13"
-dependencies = ["networkx==3.4.2", "numpy==2.2.6", "scipy==1.15.3", "matplotlib==3.10.3", "defusedxml==0.7.1", "fastapi==0.115.12", "uvicorn==0.34.3", "filelock==3.18.0"]
+dependencies = ["networkx==3.4.2", "numpy==2.2.6", "scipy==1.15.3", "matplotlib==3.10.3", "defusedxml==0.7.1", "fastapi==0.115.12", "uvicorn==0.34.3", "filelock==3.18.0", "psutil==7.0.0"]
 [project.optional-dependencies]
 test = ["pytest==8.3.5", "hypothesis==6.131.9", "httpx==0.28.1", "jsonschema==4.24.0", "playwright==1.52.0"]
 [project.scripts]

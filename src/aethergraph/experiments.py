@@ -6,7 +6,7 @@ from .sdk import run_algorithm, MethodRequest
 from .generators import make_graph
 from .errors import GraphError, Conflict
 
-def replay(base,events,queries,budget=1000):
+def replay(base,events,queries,budget=1000,progress=None,cancelled=None):
     if len(events)>budget: raise GraphError("event budget exceeded")
     current=base; seen=set(); previous=None; records=[]
     def snapshot(tick,sequence,g,update_seconds):
@@ -16,6 +16,7 @@ def replay(base,events,queries,budget=1000):
         return dict(tick=tick,sequence=sequence,graph=g.to_dict(),hash=g.hash,update_seconds=update_seconds,results=results)
     records.append(snapshot(None,None,current,0))
     for e in events:
+        if cancelled is not None and cancelled():raise GraphError("replay cancelled")
         k=(e["tick"],e["sequence"])
         if any(type(x) is not int for x in k) or (previous is not None and k<=previous) or e["event_id"] in seen: raise GraphError("invalid event order or duplicate ID")
         start=time.perf_counter()
@@ -24,6 +25,7 @@ def replay(base,events,queries,budget=1000):
         if ops is None: ops=[{k:v for k,v in e.items() if k not in ("tick","sequence","event_id","expected_hash")}]
         current=edit_graph(current,ops,current.hash); elapsed=time.perf_counter()-start
         records.append(snapshot(*k,current,elapsed)); seen.add(e["event_id"]); previous=k
+        if progress is not None:progress(len(records)-1,len(events))
     return records
 
 def snapshot_at(records,tick,sequence=None):
@@ -35,7 +37,7 @@ def snapshot_at(records,tick,sequence=None):
     if not candidates:raise GraphError("missing initial snapshot")
     return candidates[-1]
 
-def run_experiment(graph,spec,checkpoint=None,resume=None):
+def run_experiment(graph,spec,checkpoint=None,resume=None,progress=None,cancelled=None):
     """Deterministic paired trials with atomic caller-controlled checkpointing.
 
     Wall budget applies to each invocation; identity covers scientific inputs.
@@ -73,6 +75,7 @@ def run_experiment(graph,spec,checkpoint=None,resume=None):
         completed=sum(r["status"]=="completed" for r in trials)
         return dict(id=identity,trials=trials.copy(),remaining=count-len(trials),status=status,checkpoint_hash=digest(trials),counts={"completed":completed,"failed":len(trials)-completed,"planned":count})
     for row in plan[len(trials):]:
+        if cancelled is not None and cancelled():return report("cancelled")
         if time.monotonic()-start>=budget:return report("budget_exhausted")
         row=dict(row);params=row["parameters"]
         try:
@@ -94,5 +97,6 @@ def run_experiment(graph,spec,checkpoint=None,resume=None):
             if len(results)==1 and "result" in results[0]:row["result"]=results[0]["result"]
         except (ValueError,ArithmeticError,KeyError,TypeError) as e:row.update(status="failed",reason=str(e))
         trials.append(row)
+        if progress is not None:progress(len(trials),count)
         if checkpoint is not None:checkpoint(encode_result(report("completed" if len(trials)==count else "in_progress")))
     return report("completed")

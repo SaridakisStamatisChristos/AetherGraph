@@ -1,61 +1,99 @@
-"""Spawn worker lifecycle with bounded queue and explicit terminal status."""
+"""Spawn workers: small control messages, bounded disk result, RSS watchdog."""
 import multiprocessing as mp
 import time
 import uuid
-from .model import canonical,strict_json
+import hashlib
+import tempfile
+from pathlib import Path
 from collections import deque
-from .model import GraphSpec
+import psutil
+from .model import canonical,strict_json,GraphSpec
 from .sdk import MethodRequest,run_algorithm
 from .errors import GraphError
 
-def _worker(conn,graph,method,options):
+MAX_OUTPUT=16*1024*1024
+
+def _worker(conn,graph,method,options,out,cancel,progress):
     try:
         g=GraphSpec(graph)
+        def advance(done,total):
+            with progress.get_lock():progress[0]=done;progress[1]=total
         if method=="@experiment":
             from .experiments import run_experiment
-            r=run_experiment(g,options)
+            r=run_experiment(g,options,progress=advance,cancelled=cancel.is_set)
         elif method=="@replay":
             from .experiments import replay
-            r=replay(g,options["events"],options["queries"])
-        else:r=run_algorithm(g,MethodRequest(method,options)).to_dict()
-        if len(canonical(r).encode("utf-8"))>16*1024*1024:raise GraphError("job result output budget exceeded")
-        conn.send(("completed",r))
-    except Exception as e:conn.send(("failed",{"reason":str(e),"type":type(e).__name__}))
+            r=replay(g,options["events"],options["queries"],progress=advance,cancelled=cancel.is_set)
+        else:
+            advance(0,1);r=run_algorithm(g,MethodRequest(method,options)).to_dict();advance(1,1)
+        if cancel.is_set():
+            conn.send(("cancelled",None));return
+        raw=canonical(r).encode("utf-8")
+        if len(raw)>MAX_OUTPUT:raise GraphError("job result output budget exceeded")
+        from .io import atomic
+        atomic(out,raw,False)
+        conn.send(("completed",hashlib.sha256(raw).hexdigest()))
+    except Exception as e:
+        try:conn.send(("failed",{"reason":str(e)[:2048],"type":type(e).__name__}))
+        except (BrokenPipeError,OSError):pass
     finally:conn.close()
 
 class Jobs:
-    def __init__(self,max_pending=2):
+    def __init__(self,max_pending=2,memory_bytes=512*1024*1024):
         self.ctx=mp.get_context("spawn");self.pending=deque();self.records={};self.active=None;self.max_pending=max_pending
+        if type(memory_bytes) is not int or memory_bytes<32*1024*1024:raise GraphError("invalid worker memory budget")
+        self.memory_bytes=memory_bytes
     def submit(self,graph,method,options,timeout=60):
         self.poll()
         if len(self.records)>=1000:raise GraphError("job history limit; restart local server")
         if type(timeout) not in (int,float) or not 0<timeout<=600:raise GraphError("invalid timeout")
+        if not isinstance(options,dict) or not isinstance(method,str):raise GraphError("invalid job request")
         if self.active and len(self.pending)>=self.max_pending:raise GraphError("queue full")
-        i=uuid.uuid4().hex; self.records[i]={"id":i,"status":"queued","graph_hash":graph.hash}
-        self.pending.append((i,graph.to_dict(),method,options,timeout)); self.poll();return i
+        doc=graph.to_dict()
+        if len(canonical(doc).encode("utf-8"))>MAX_OUTPUT:raise GraphError("worker input budget exceeded")
+        i=uuid.uuid4().hex;self.records[i]={"id":i,"status":"queued","graph_hash":graph.hash,"progress":{"done":0,"total":None}}
+        self.pending.append((i,doc,method,options,timeout));self.poll();return i
     def _stop(self,status,detail=None):
-        i,p,conn,start,timeout=self.active
+        i,p,conn,start,timeout,tmp,cancel,progress=self.active
+        if status=="cancelled":
+            cancel.set();p.join(.2)
+        else:p.join(.1)
         if p.is_alive():p.terminate()
         p.join(2)
         if p.is_alive():p.kill();p.join()
-        conn.close();p.close()
+        conn.close();p.close();tmp.cleanup()
         self.records[i].update(status=status,detail=detail);self.active=None
     def poll(self):
         if self.active:
-            i,p,c,start,timeout=self.active
-            if time.monotonic()-start>=timeout:self._stop("timeout")
-            elif c.poll():
-                try: status,data=c.recv()
-                except EOFError:status,data="failed",{"reason":"worker exited without result"}
-                self._stop(status,data)
-            elif not p.is_alive():self._stop("failed",{"reason":"worker exited"})
+            i,p,c,start,timeout,tmp,cancel,progress=self.active
+            with progress.get_lock():done,total=progress[:]
+            self.records[i]["progress"]={"done":done,"total":total or None}
+            if time.monotonic()-start>=timeout:self._stop("timeout",{"reason":"wall budget exceeded"})
+            else:
+                rss=0
+                try:rss=psutil.Process(p.pid).memory_info().rss
+                except (psutil.NoSuchProcess,psutil.AccessDenied):pass
+                self.records[i]["peak_rss_bytes"]=max(rss,self.records[i].get("peak_rss_bytes",0))
+                if rss>self.memory_bytes:self._stop("failed",{"reason":"worker RSS budget exceeded"})
+                elif c.poll():
+                    try:
+                        status,data=c.recv()
+                        if status=="completed":
+                            path=Path(tmp.name)/"result.json"
+                            with path.open("rb") as file:raw=file.read(MAX_OUTPUT+1)
+                            if len(raw)>MAX_OUTPUT or hashlib.sha256(raw).hexdigest()!=data:raise GraphError("worker output integrity failure")
+                            data=strict_json(raw)
+                    except (EOFError,OSError,GraphError) as e:status,data="failed",{"reason":"worker result failure: "+str(e)}
+                    self._stop(status,data)
+                elif not p.is_alive():self._stop("failed",{"reason":"worker exited"})
         if not self.active and self.pending:
             i,g,m,o,t=self.pending.popleft()
-            read,write=self.ctx.Pipe(duplex=False);p=self.ctx.Process(target=_worker,args=(write,g,m,o))
+            read,write=self.ctx.Pipe(duplex=False);tmp=tempfile.TemporaryDirectory(prefix="aethergraph-job-");cancel=self.ctx.Event();progress=self.ctx.Array("q",[0,0])
+            p=self.ctx.Process(target=_worker,args=(write,g,m,o,str(Path(tmp.name)/"result.json"),cancel,progress))
             try:p.start()
             except Exception:
-                read.close();write.close();p.close();self.records[i].update(status="failed",detail={"reason":"spawn failed"});return
-            write.close();self.records[i]["status"]="running";self.active=(i,p,read,time.monotonic(),t)
+                read.close();write.close();p.close();tmp.cleanup();self.records[i].update(status="failed",detail={"reason":"spawn failed"});return
+            write.close();self.records[i]["status"]="running";self.active=(i,p,read,time.monotonic(),t,tmp,cancel,progress)
     def get(self,i):
         self.poll();return dict(self.records[i])
     def cancel(self,i):
