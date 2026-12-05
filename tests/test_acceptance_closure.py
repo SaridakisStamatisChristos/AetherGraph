@@ -85,10 +85,11 @@ def test_worker_queue_failure_and_cleanup(tmp_path):
     try:
         i=jobs.submit(g,"@animation",{"result":run_algorithm(g,MethodRequest("traversal.bfs",{"source":"a"})).to_dict(),"directory":str(tmp_path/"frames"),"frames":300,"fps":30})
         # The first spawn is still initializing; queue and cancel the second.
-        j=jobs.submit(g,"unknown",{})
-        if jobs.active and jobs.active[0]==i:
-            with pytest.raises(GraphError,match="queue full"):jobs.submit(g,"unknown",{})
-        jobs.cancel(i);jobs.cancel(j)
+        j=jobs.submit(g,"@animation",{"result":run_algorithm(g,MethodRequest("traversal.bfs",{"source":"a"})).to_dict(),"directory":str(tmp_path/"second"),"frames":300,"fps":30})
+        assert jobs.active and jobs.active[0]==i
+        with pytest.raises(GraphError,match="queue full"):jobs.submit(g,"unknown",{})
+        assert jobs.cancel(j)["status"]=="cancelled"
+        assert jobs.cancel(i)["status"]=="cancelled"
         k=jobs.submit(g,"unknown",{})
         deadline=time.perf_counter()+30
         while jobs.get(k)["status"] in ("running","queued"):

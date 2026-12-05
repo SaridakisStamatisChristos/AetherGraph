@@ -303,7 +303,7 @@ def create_app(workspace,port=8774):
     @app.get("/api/v1/artifacts/{i}")
     def artifact(i:str):
         if i not in artifacts:raise HTTPException(404)
-        p,h=artifacts[i]
+        p,h=artifacts[i];p=safe_path(artroot,p.name)
         if file_hash(p)!=h:raise GraphError("artifact hash mismatch")
         return FileResponse(p,filename="aethergraph"+(".json" if p.suffix==".graph" else p.suffix),media_type="application/json" if p.suffix==".graph" else None)
     return app
