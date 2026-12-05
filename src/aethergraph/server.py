@@ -9,6 +9,7 @@ import tempfile
 from contextlib import asynccontextmanager
 from threading import RLock
 from fastapi import FastAPI,Request,HTTPException
+from . import __version__
 from fastapi.responses import FileResponse,JSONResponse
 from .io import Project,safe_path,write_json,read_bytes,load_graph,set_scene_preferences
 from .model import GraphSpec,strict_json,digest
@@ -160,7 +161,7 @@ def create_app(workspace,port=8774):
             with lock:
                 jobs.close()
                 for j in owners:persist(j)
-    app=FastAPI(lifespan=life,docs_url=None,redoc_url=None)
+    app=FastAPI(lifespan=life,docs_url=None,redoc_url=None,version=__version__)
     app.add_middleware(Boundary,hosts=allowed,token=token)
     @app.exception_handler(GraphError)
     async def err(req,e):

@@ -4,7 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aethergraph"
-version = "0.1.0"
+version = "1.0.0"
+license = "MIT"
+license-files = ["LICENSE"]
 description = "Local-first scientific graph and network laboratory"
 requires-python = ">=3.11,<3.13"
 dependencies = ["networkx==3.4.2", "numpy==2.2.6", "scipy==1.15.3", "matplotlib==3.10.3", "defusedxml==0.7.1", "fastapi==0.165.1", "uvicorn==0.34.3", "filelock==4.3.3", "psutil==7.0.0"]

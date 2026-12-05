@@ -1,6 +1,6 @@
 # AetherGraph
 
-**Local-first scientific graph and network analysis workstation.** Initial A–F implementation candidate (0.1.0); not a qualified public release. The complete [master handoff](docs/Master-Implementation-Handoff.md) retains the subsequent G–L development program.
+**Local-first scientific graph and network analysis workstation.** Version 1.0.0 — initial A–F workstation release, licensed under [MIT](LICENSE). The complete [master handoff](docs/Master-Implementation-Handoff.md) retains the subsequent G–L development program.
 
 ![Actual computed shortest-path publication](docs/gallery/shortest-paths.svg)
 
@@ -95,4 +95,4 @@ The numeric contracts distinguish zero, absent attributes and unreachable result
 
 ## Qualification and distribution
 
-Saved experiment/replay analyses, terminal job history and timeline keyframes travel with project archives. The release matrix tests the installed wheel and native offline installers on Windows/Ubuntu and Python 3.11/3.12. Scientific oracle, browser, raw benchmark, gallery/video and provenance results are retained in Actions artifacts. A passing scoped test alone is not release qualification. Project license selection remains an owner decision; third-party notices do not grant rights to the project itself. No tag or automatic release is authorized.
+Saved experiment/replay analyses, terminal job history and timeline keyframes travel with project archives. The release matrix tests the installed wheel and native offline installers on Windows/Ubuntu and Python 3.11/3.12. Scientific oracle, browser, raw benchmark, gallery/video and provenance results are retained in Actions artifacts. A passing scoped test alone is not release qualification. The owner selected the MIT license for the original AetherGraph code, documentation and synthetic examples. Third-party components retain their own licenses and notices. See the [final qualification](docs/final-qualification.md) and [release notes](CHANGELOG.md). The four-platform matrix qualified the application core before this version/packaging-only update; the release metadata and installed wheel are checked separately.

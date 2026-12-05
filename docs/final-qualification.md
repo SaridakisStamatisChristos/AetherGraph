@@ -34,3 +34,7 @@ All five proposed targets were met on the measured runner. No universal SLA or s
 ## Release decision
 
 The integrated automated technical qualification passed on the exact code candidate above. The requirement ledger remains the scope authority, including bounded verification, sampled RSS monitoring, and strict GraphML subset limitations. Green CI is not proof of untested acceptance criteria. Owner approval of the project license and distribution review remains required; no release, tag, or merge is authorized by this evidence record. G–L remain preserved and unimplemented. This documentation-only record does not change application code or claim a new independently tested binary.
+
+## Owner release authorization — December 5, 2026
+
+The owner subsequently selected MIT and authorized version 1.0.0 and a regular merge to main. The MIT text and SPDX package metadata are included in the repository and wheel, and third-party notices remain unchanged in legal scope. The native matrix above qualified the application core; the subsequent version, API metadata, licensing and packaging-only changes use a scoped scientific and installed-wheel metadata check, not a second full native matrix. No package publication or tag is required by this authorization. Separate wheelhouse redistribution must retain and comply with the exact dependencies' license notices.
