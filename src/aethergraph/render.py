@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import json
 from .providers import network
-from .model import canonical
+from .model import canonical, digest
 from .io import write_json
 from .errors import GraphError
 import networkx as nx
@@ -41,14 +41,20 @@ def build_scene(graph, result=None, layout="circular",seed=0,pinned=None,theme="
     for v,xy in pinned.items():
         if v not in p or len(xy)!=2 or not all(isinstance(z,(int,float)) and math.isfinite(z) for z in xy):raise GraphError("invalid pinned position")
         p[v]=list(xy)
-    selected=set(); active=set(); status="graph only"; metric={}
+    selected=set(); active=set(); status="graph only"; metric={}; membership={}; flows={}; cut=set(); capacity={}
     if r:
         data=r["data"]; status=r["method"]+" · "+r["scientific_status"]
         if isinstance(data.get("edges"),list):selected=set(data["edges"])
         if isinstance(data.get("nodes"),list):active=set(data["nodes"])
         if isinstance(data.get("values"),dict):metric=data["values"]
         if isinstance(data.get("degree"),dict):metric=data["degree"]
-        if isinstance(data.get("flows"),dict):selected={e for e,v in data["flows"].items() if v>0}
+        if isinstance(data.get("flows"),dict):
+            flows=data["flows"]; selected={e for e,v in flows.items() if v>0}
+            left=set(data["cut"][0]);cut={e["id"] for e in d["edges"] if e["source"] in left and e["target"] not in left}
+            from .model import numeric
+            capacity=numeric(graph,r["options"]["field"],"capacity")
+        if isinstance(data.get("groups"),list):membership={v:i for i,group in enumerate(data["groups"]) for v in group}
+        if isinstance(data.get("betweenness"),dict):metric=data["betweenness"]
     groups={}
     for e in d["edges"]:
         pair=tuple(sorted((e["source"],e["target"])));groups.setdefault(pair,[]).append(e["id"])
@@ -56,18 +62,22 @@ def build_scene(graph, result=None, layout="circular",seed=0,pinned=None,theme="
     max_metric=max([v for v in metric.values() if v is not None and v>=0]+[1])
     for n in d["nodes"]:
         v=n["id"]; val=metric.get(v)
-        nodes.append(dict(id=v,label=n["label"],position=p[v],area=90+410*val/max_metric if val is not None and val>=0 else 90,selected=v in active,metric=val))
+        nodes.append(dict(id=v,label=n["label"],position=p[v],area=90+410*val/max_metric if val is not None and val>=0 else 90,selected=v in active,metric=val,community=membership.get(v)))
     for e in d["edges"]:
         u,v,i=e["source"],e["target"],e["id"]; group=groups[tuple(sorted((u,v)))]; rad=(group.index(i)-(len(group)-1)/2)*.24
         if u>v:rad=-rad
-        edges.append(dict(id=i,source=u,target=v,curvature=rad,selected=i in selected,attributes=e["attributes"]))
-    return dict(schema="aether.graph.scene/v1",graph_hash=graph.hash,kind=graph.kind,layout=layout,seed=seed,theme=theme,colors=colors,width=width,height=height,nodes=nodes,edges=edges,status=status,metric_max=max_metric)
+        edges.append(dict(id=i,source=u,target=v,curvature=rad,selected=i in selected,attributes=e["attributes"],flow=flows.get(i),capacity=capacity.get(i),cut=i in cut))
+    scene=dict(schema="aether.graph.scene/v1",graph_hash=graph.hash,kind=graph.kind,layout=layout,seed=seed,theme=theme,colors=colors,width=width,height=height,nodes=nodes,edges=edges,status=status,metric_max=max_metric,legend="flow/capacity; dashed: cut" if flows else "color: community membership" if membership else "highlight: selected result")
+    scene["scene_hash"]=digest(scene)
+    return scene
 
 def render_scene(scene,path,format=None):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import FancyArrowPatch,Arc
+    from .io import atomic
+    from io import BytesIO
     path=Path(path); fmt=format or path.suffix.lstrip(".")
     if fmt not in ("png","svg"):raise GraphError("PNG or SVG required")
     c=scene["colors"]; dpi=100
@@ -80,21 +90,29 @@ def render_scene(scene,path,format=None):
             for e in scene["edges"]:
                 u,v=e["source"],e["target"];a,b=p[u]["position"],p[v]["position"]
                 color=c["highlight"] if e["selected"] else c["edge"]; lw=2.5 if e["selected"] else 1.1
+                if e.get("cut"):color=c["foreground"]
+                style="--" if e.get("cut") else "-"
                 if u==v:
                     rad=.12+abs(e["curvature"])
                     ax.add_patch(Arc((a[0],a[1]+rad*.5),rad,rad,theta1=15,theta2=345,color=color,lw=lw))
                 else:
-                    ax.add_patch(FancyArrowPatch(a,b,arrowstyle="-|>" if scene["kind"].startswith("directed") else "-",connectionstyle="arc3,rad="+str(e["curvature"]),shrinkA=math.sqrt(p[u]["area"])/2,shrinkB=math.sqrt(p[v]["area"])/2,mutation_scale=12,color=color,linewidth=lw))
+                    ax.add_patch(FancyArrowPatch(a,b,arrowstyle="-|>" if scene["kind"].startswith("directed") else "-",connectionstyle="arc3,rad="+str(e["curvature"]),shrinkA=math.sqrt(p[u]["area"])/2,shrinkB=math.sqrt(p[v]["area"])/2,mutation_scale=12,color=color,linewidth=lw,linestyle=style))
+                    if e.get("flow") is not None and len(scene["edges"])<=40:
+                        ax.annotate(f'{e["flow"]}/{e["capacity"]}',((a[0]+b[0])/2,(a[1]+b[1])/2),fontsize=8,color=c["foreground"],ha="center")
             for n in scene["nodes"]:
-                x,y=n["position"];ax.scatter([x],[y],s=n["area"],color=c["highlight"] if n["selected"] else c["node"],edgecolors=c["foreground"],linewidths=.6,zorder=3)
+                x,y=n["position"];group=n.get("community");palette=plt.get_cmap("tab20")
+                color=c["highlight"] if n["selected"] else palette(group%20) if group is not None else c["node"]
+                marker=["o","s","^","D","v","P"][group%6] if group is not None else "o"
+                ax.scatter([x],[y],s=n["area"],color=color,marker=marker,edgecolors=c["foreground"],linewidths=.6,zorder=3)
                 if len(p)<=100:ax.annotate(n["label"],(x,y),xytext=(0,12),textcoords="offset points",ha="center",fontsize=9,color=c["foreground"],zorder=4)
             ax.autoscale_view();ax.margins(.2);ax.set_aspect("equal",adjustable="datalim");ax.axis("off")
             fig.text(.06,.91,"AETHERGRAPH  /  NETWORK LABORATORY",fontsize=16,weight="bold",color=c["foreground"])
             fig.text(.06,.86,scene["status"],fontsize=11,color=c["foreground"])
             fig.text(.06,.07,f'{len(scene["nodes"])} nodes · {len(scene["edges"])} edges · {scene["kind"]} · {scene["layout"]} layout (abstract coordinates)',fontsize=9,color=c["foreground"])
-            fig.text(.06,.04,"Graph revision "+scene["graph_hash"][:16]+" · highlighted edges: selected result",fontsize=8,color=c["foreground"])
+            fig.text(.06,.04,"Graph revision "+scene["graph_hash"][:16]+" · "+scene.get("legend","highlight: selected result"),fontsize=8,color=c["foreground"])
             path.parent.mkdir(parents=True,exist_ok=True)
-            fig.savefig(path,format=fmt,dpi=dpi,facecolor=c["background"],metadata={"Creator":"AetherGraph"})
+            buffer=BytesIO();fig.savefig(buffer,format=fmt,dpi=dpi,facecolor=c["background"],metadata={"Creator":"AetherGraph"})
+            atomic(path,buffer.getvalue())
         finally:plt.close(fig)
     return path
 

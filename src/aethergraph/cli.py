@@ -30,6 +30,8 @@ def main(argv=None):
         q=sub.add_parser(name);q.add_argument("project");q.add_argument("--run");q.add_argument("--theme",default="paper");q.add_argument("--layout",default="circular")
         if name=="render":q.add_argument("--format",default="svg");q.add_argument("--out",required=True)
         else:q.add_argument("--fps",type=int,default=30);q.add_argument("--count",type=int,default=60);q.add_argument("--frames",required=True)
+    q=sub.add_parser("metrics-export");q.add_argument("project");q.add_argument("--run",required=True);q.add_argument("--out",required=True)
+    q=sub.add_parser("plot");q.add_argument("project");q.add_argument("--run",required=True);q.add_argument("--metric",required=True);q.add_argument("--out",required=True);q.add_argument("--theme",default="paper")
     q=sub.add_parser("video");q.add_argument("project");q.add_argument("--frames",required=True);q.add_argument("--out",required=True)
     q=sub.add_parser("exchange");q.add_argument("action",choices=["export"]);q.add_argument("project");q.add_argument("--out",required=True)
     q=sub.add_parser("serve");q.add_argument("--port",type=int,default=8774);q.add_argument("--workspace",default="aethergraph-workspace")
@@ -74,6 +76,11 @@ def main(argv=None):
             else:
                 if r is None:raise GraphError("animation requires recorded result")
                 emit(animate(g,r,a.frames,a.count,a.fps,layout=a.layout,theme=a.theme))
+        elif a.command in ("metrics-export","plot"):
+            from .publication import export_metrics,plot_metrics
+            r=GraphResult.from_dict(read(a.run));project.graph(r.to_dict()["input_hash"])
+            if a.command=="metrics-export":emit(export_metrics(r,a.out))
+            else:plot_metrics(r,a.metric,a.out,a.theme)
         elif a.command=="video":emit(video(a.frames,a.out))
         elif a.command=="exchange":write_exchange(g,a.out)
         return 0

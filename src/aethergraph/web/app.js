@@ -34,18 +34,17 @@ async function load(revision='',keepResult=false){stopTrace();const e=++epoch;co
  methodOptions();const pref=data.manifest.scenes?.[data.hash];if(pref){$('layout').value=pref.layout||'circular';$('theme').value=pref.theme||'paper'}
  await refreshScene(pref?.pinned);if(e===epoch){table();matrix();$('revisionBadge').textContent=data.hash.slice(0,16);$('graphTitle').textContent=data.graph.id+' · '+data.graph.kind}
 }
-function elements(s,g){
+function elements(s,g,fixedExtent){
  const c=s.colors,ns=s.nodes.slice(0,2000),ids=new Set(ns.map(n=>n.id)),es=s.edges.filter(x=>ids.has(x.source)&&ids.has(x.target)).slice(0,10000),nodeMap=new Map(g.nodes.map(x=>[x.id,x])),edgeMap=new Map(g.edges.map(x=>[x.id,x]));
- const groups=result?.input_hash===state.hash?result?.data?.groups:null,member=new Map();
- (groups||[]).forEach((a,i)=>a.forEach(v=>member.set(v,i)));
+ const member=new Map(ns.filter(n=>n.community!==null&&n.community!==undefined).map(n=>[n.id,n.community]));
  const palette=['#327b8b','#a55d87','#c68e37','#647dbe','#799a50','#9f6b58','#4f9eae','#9a87af'];
- const maxExtent=Math.max(1,...ns.map(n=>Math.max(Math.abs(n.position[0]),Math.abs(n.position[1])))),factor=180/maxExtent;
+ const maxExtent=Math.max(1,...ns.map(n=>Math.max(Math.abs(n.position[0]),Math.abs(n.position[1])))),factor=180/(fixedExtent||maxExtent);
  return [...ns.map(n=>({group:'nodes',data:{id:'n:'+n.id,raw:n.id,label:ns.length<=100?n.label:'',record:nodeMap.get(n.id),size:Math.sqrt(n.area)*2.3,color:n.selected?c.highlight:member.has(n.id)?palette[member.get(n.id)%palette.length]:c.node},position:{x:n.position[0]*factor,y:-n.position[1]*factor}})),
  ...es.map(e=>({group:'edges',data:{id:'e:'+e.id,raw:e.id,source:'n:'+e.source,target:'n:'+e.target,record:edgeMap.get(e.id),color:e.selected?c.highlight:c.edge,width:e.selected?3.5:1.6,arrow:g.kind.startsWith('directed')?'triangle':'none'}}))];
 }
-function showGraph(s,g,container,old){
+function showGraph(s,g,container,old,fixedExtent){
  if(old)old.destroy();container.style.backgroundColor=s.colors.background;
- const inst=cytoscape({container,elements:elements(s,g),layout:{name:'preset',fit:true,padding:40},minZoom:.05,maxZoom:8,wheelSensitivity:.2,style:[
+ const inst=cytoscape({container,elements:elements(s,g,fixedExtent),layout:{name:'preset',fit:true,padding:40},minZoom:.05,maxZoom:8,wheelSensitivity:.2,style:[
  {selector:'node',style:{'background-color':'data(color)',width:'data(size)',height:'data(size)',label:'data(label)','font-size':11,color:s.colors.foreground,'text-valign':'top','text-margin-y':-5,'border-color':s.colors.foreground,'border-width':.8}},
  {selector:'edge',style:{width:'data(width)','line-color':'data(color)','target-arrow-color':'data(color)','target-arrow-shape':'data(arrow)','curve-style':'bezier','control-point-step-size':40,'arrow-scale':.9}},
  {selector:':selected',style:{'border-width':3,'border-color':'#eea145','line-color':'#eea145','target-arrow-color':'#eea145'}},
@@ -76,7 +75,7 @@ function matrix(){const el=$('matrix');el.replaceChildren();if(!state)return;con
  const t=document.createElement('table');for(const [i,n] of [null,...ns].entries()){const tr=document.createElement('tr');for(const [j,m] of [null,...ns].entries()){const cell=document.createElement(i===0||j===0?'th':'td');cell.textContent=i===0?(m?.id||'→'):j===0?n.id:String(counts.get(JSON.stringify([n.id,m.id]))||0);tr.append(cell)}t.append(tr)}el.append(t)
 }
 function chart(data){const root=$('charts');root.replaceChildren();if(!data)return;
- const candidates=data.degree_histogram?['Degree histogram (count)',Object.entries(data.degree_histogram)]:data.values?['PageRank (probability)',Object.entries(data.values).sort((a,b)=>Number(b[1])-Number(a[1]))]:data.groups?['Community sizes (nodes)',data.groups.map((g,i)=>['C'+i,g.length])]:data.flows?['Edge flow (capacity units)',Object.entries(data.flows)]:null;
+ const candidates=data.degree_histogram?['Degree histogram (count)',Object.entries(data.degree_histogram)]:data.values?['PageRank (probability)',Object.entries(data.values).sort((a,b)=>Number(b[1])-Number(a[1]))]:data.betweenness?['Normalized betweenness',Object.entries(data.betweenness)]:data.groups?['Community sizes (nodes)',data.groups.map((g,i)=>['C'+i,g.length])]:data.flows?['Edge flow (capacity units)',Object.entries(data.flows)]:null;
  if(!candidates)return;const [label,all]=candidates,rows=all.slice(0,12),max=Math.max(1e-20,...rows.map(x=>Number(x[1])));const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 600 '+(42+rows.length*20));
  function item(tag,attr,text){const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attr))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;svg.append(e)}
  item('text',{x:10,y:15},label+' · '+rows.length+'/'+all.length+' displayed');rows.forEach(([k,v],i)=>{const y=30+i*20;item('text',{x:10,y:y+11},String(k).slice(0,18));item('rect',{x:145,y,width:Math.max(0,Number(v)/max*350),height:13});item('text',{x:505,y:y+11},String(v).slice(0,16))});root.append(svg)
@@ -114,7 +113,7 @@ $('cancel').onclick=guard(async()=>{if(job){const r=await api('/jobs/'+job+'/can
 $('openRun').onclick=guard(async()=>{const id=$('savedRuns').value;if(id)await displayResult(await api(purl('/results/'+id)),id)});
 $('compareRun').onclick=guard(async()=>{if(!result||!scene)throw Error('Open a first result');const id=$('savedRuns').value,r=await api(purl('/results/'+id)),g=(await api(purl('/graph?revision='+r.input_hash))).graph;
  const ids=new Set(g.nodes.map(n=>n.id));const pinned=Object.fromEntries(scene.nodes.filter(n=>ids.has(n.id)).map(n=>[n.id,n.position]));
- const s=await api(purl('/scene'),{revision:r.input_hash,run_id:id,options:{layout:$('layout').value,theme:$('theme').value,pinned}});otherCy=showGraph(s,g,$('compareCanvas'),otherCy);
+ const s=await api(purl('/scene'),{revision:r.input_hash,run_id:id,options:{layout:$('layout').value,theme:$('theme').value,pinned}});const extent=Math.max(1,...[...scene.nodes,...s.nodes].map(n=>Math.max(Math.abs(n.position[0]),Math.abs(n.position[1]))));cy=showGraph(scene,state.graph,$('canvas'),cy,extent);otherCy=showGraph(s,g,$('compareCanvas'),otherCy,extent);otherCy.zoom(cy.zoom());otherCy.pan(cy.pan());
  const a=new Map(state.graph.edges.map(e=>[e.id,e])),b=new Map(g.edges.map(e=>[e.id,e]));$('diff').textContent=JSON.stringify({first:result.input_hash,second:r.input_hash,shared_layout_nodes:Object.keys(pinned).length,added:[...b.keys()].filter(k=>!a.has(k)),removed:[...a.keys()].filter(k=>!b.has(k)),changed:[...a.keys()].filter(k=>b.has(k)&&JSON.stringify(a.get(k))!==JSON.stringify(b.get(k))),first_outcome:result.data.outcome,second_outcome:r.data.outcome,first_distance:result.data.distance,second_distance:r.data.distance},null,2)
 });
 $('frame').oninput=()=>{if(replayRows){const row=replayRows[Number($('frame').value)];$('frameLabel').textContent='Snapshot tick '+row.tick+' / sequence '+row.sequence+' · '+row.hash.slice(0,12);$('result').textContent=JSON.stringify(row.results,null,2);
