@@ -143,9 +143,9 @@ def animate(graph,result,directory,frames=60,fps=30,keyframes=None,cancelled=Non
     try:
         for i in range(frames):
             if cancelled is not None and cancelled():return manifest
-            progress=i/max(frames-1,1); end=math.ceil(progress*len(trace)); selected={e.get("edge") for e in trace[:end] if e["operation"] in ("discover","relax")}
+            fraction=i/max(frames-1,1); end=math.ceil(fraction*len(trace)); selected={e.get("edge") for e in trace[:end] if e["operation"] in ("discover","relax")}
             current=frame_scene(scene,tracks,i)
-            current["edges"]=[dict(e,selected=e["id"] in selected if trace else e["selected"] and progress>=.5) for e in current["edges"]]
+            current["edges"]=[dict(e,selected=e["id"] in selected if trace else e["selected"] and fraction>=.5) for e in current["edges"]]
             if trace:current["status"]+=f" · recorded events {end}/{len(trace)}"
             p=render_scene(current,directory/f"frame-{i:06d}.png")
             manifest["frames"].append(dict(index=i,time_numerator=i,time_denominator=fps,event_count=end,file=p.name,sha256=hashlib.sha256(p.read_bytes()).hexdigest()))

@@ -102,13 +102,20 @@ def create_app(workspace,port=8774):
         r["project"]=i;r["method"]=method
         if r["status"]=="completed" and not method.startswith("@"):
             if "run_id" not in jobs.records[j]:
-                rid=project(i).record(GraphResult.from_dict(r["detail"]));jobs.records[j]["run_id"]=rid
-            r["run_id"]=jobs.records[j]["run_id"]
+                try:
+                    rid=project(i).record(GraphResult.from_dict(r["detail"]));jobs.records[j]["run_id"]=rid
+                except (ValueError,OSError,KeyError) as e:
+                    jobs.records[j].update(status="failed",detail={"reason":"result persistence failed: "+str(e)})
+                    r.update(jobs.records[j])
+            if "run_id" in jobs.records[j]:r["run_id"]=jobs.records[j]["run_id"]
         if r["status"]=="completed" and method=="@animation":
             detail=r["detail"];aid=detail["artifact_id"];path=safe_path(artroot,aid+".zip")
-            if aid not in artifacts:
-                register_artifact(aid,path,detail["sha256"])
-            r["detail"]=dict(detail,url="/api/v1/artifacts/"+aid)
+            try:
+                if aid not in artifacts:register_artifact(aid,path,detail["sha256"])
+                r["detail"]=dict(detail,url="/api/v1/artifacts/"+aid)
+            except (ValueError,OSError,KeyError) as e:
+                jobs.records[j].update(status="failed",detail={"reason":"artifact persistence failed: "+str(e)})
+                r.update(jobs.records[j])
         # Persist only state transitions, not every poll.
         if saved.get(j)!=r:
             saved[j]=r;write_json(safe_path(jobroot,j+".json"),r)
@@ -278,5 +285,5 @@ def create_app(workspace,port=8774):
         if i not in artifacts:raise HTTPException(404)
         p,h=artifacts[i]
         if file_hash(p)!=h:raise GraphError("artifact hash mismatch")
-        return FileResponse(p,filename="aethergraph"+p.suffix)
+        return FileResponse(p,filename="aethergraph"+(".json" if p.suffix==".graph" else p.suffix),media_type="application/json" if p.suffix==".graph" else None)
     return app
