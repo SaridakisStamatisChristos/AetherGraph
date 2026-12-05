@@ -1,0 +1,19 @@
+name: Patched dependency compatibility probe
+on:
+  push:
+    branches: ['implementation/**']
+    paths: ['scripts/dependency-probe.txt','.github/workflows/dependency-probe.yml']
+jobs:
+  resolve:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11','3.12']
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --dry-run --ignore-installed --only-binary=:all: --report resolved.json -r scripts/dependency-probe.txt
+      - run: python -c 'import json; d=json.load(open("resolved.json")); print("RESOLVED "+json.dumps({i["metadata"]["name"].lower():i["metadata"]["version"] for i in d["install"]},sort_keys=True))'
