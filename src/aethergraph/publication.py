@@ -10,10 +10,11 @@ from .model import digest
 def metric_rows(result):
     r=result.to_dict() if hasattr(result,"to_dict") else result
     p=r["data"];out=[]
-    for field in ("degree","in_degree","out_degree","strength","clustering","closeness","harmonic","betweenness","values","degree_histogram","flows","labels"):
+    for field in ("degree","in_degree","out_degree","strength","in_strength","out_strength","clustering","closeness","harmonic","betweenness","values","degree_histogram","flows","labels"):
         data=p.get(field)
         if isinstance(data,dict):
             unit="probability" if field=="values" else "count" if field in ("degree","in_degree","out_degree","degree_histogram","harmonic") else "declared edge units" if field in ("strength","flows","labels") else "dimensionless"
+            if field in ("strength","in_strength","out_strength"):unit=p.get("strength_unit","declared edge units")
             for k,v in sorted(data.items()):
                 out.append(dict(metric=field,id=k,value=v,unit=unit,reason="undefined or unreachable" if v is None else None))
     for field in ("density","average_clustering","transitivity","assortativity","modularity","residual","distance","total","value"):

@@ -54,6 +54,20 @@ def test_offline_browser(tmp_path):
                 if evidence:
                     target=Path(evidence);target.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(target/"workstation.png"),full_page=True)
                 page.set_viewport_size({"width":390,"height":844});page.locator("#search").fill("a");assert page.locator("#table button").count()>0
+                page.set_viewport_size({"width":1440,"height":900})
+                for template,method,expected in [("flow","flow.maximum",'"value": 5'),("pagerank","metrics.pagerank",'"converged": true'),("communities","community.louvain",'"modularity": 0.5'),("bfs-vs-weight","traversal.bfs",'"distance": 1')]:
+                    page.locator("#name").fill(template)
+                    page.locator("#templates").select_option(template)
+                    page.locator("#create").click()
+                    expect(page.locator("#methods")).to_have_value(method,timeout=30000)
+                    page.locator("#run").click()
+                    expect(page.locator("#result")).to_contain_text(expected,timeout=30000)
+                    assert page.locator("#charts").count()==1
+                page.locator("#frame").fill("0")
+                expect(page.locator("#frameLabel")).to_contain_text("0/")
+                page.locator("#table button").first.focus()
+                page.keyboard.press("Enter")
+                expect(page.locator("#inspect")).to_contain_text('"id"')
                 assert not blocked and not errors,(blocked,errors)
                 browser.close()
         finally:

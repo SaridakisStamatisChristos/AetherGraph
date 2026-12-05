@@ -12,7 +12,8 @@ def write_exchange(graph,directory,result=None,scene=None):
         if d["input_hash"]!=graph.hash:raise GraphError("result revision mismatch")
         files["result.json"]=result.to_wire()
     if scene is not None:
-        if scene["graph_hash"]!=graph.hash:raise GraphError("scene revision mismatch")
+        from .model import digest
+        if scene["graph_hash"]!=graph.hash or scene.get("scene_hash")!=digest({k:v for k,v in scene.items() if k!="scene_hash"}):raise GraphError("scene revision or content hash mismatch")
         files["scene.json"]=scene
     checks={}
     for name,d in files.items():
@@ -33,4 +34,12 @@ def read_exchange(directory):
     if g.hash!=m["graph_hash"]:raise GraphError("semantic hash mismatch")
     for key,field in (("result.json","input_hash"),("scene.json","graph_hash")):
         if key in out and out[key][field]!=g.hash:raise GraphError("artifact revision mismatch")
+    if "scene.json" in out:
+        from .model import digest
+        scene=out["scene.json"]
+        if scene.get("scene_hash")!=digest({k:v for k,v in scene.items() if k!="scene_hash"}):raise GraphError("scene identity mismatch")
+    if "result.json" in out:
+        from .sdk import GraphResult,verify_result
+        r=GraphResult.from_dict(out["result.json"]);check=verify_result(g,r)
+        if r.to_dict().get("verification",{}).get("verified") is True and not check["verified"]:raise GraphError("exchange witness rejected")
     return g,out

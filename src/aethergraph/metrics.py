@@ -22,6 +22,9 @@ def descriptive(graph,field=None):
     if field is not None:
         w=numeric(graph,field,"strength"); wg=network(graph,w)
         result["strength"]=dict(wg.degree(weight="value"))
+        result["strength_unit"]=graph.to_dict()["attribute_schema"][field].get("unit","declared edge units")
+        if graph.directed:
+            result["in_strength"]=dict(wg.in_degree(weight="value"));result["out_strength"]=dict(wg.out_degree(weight="value"))
     hist={}
     for d in result["degree"].values(): hist[str(d)]=hist.get(str(d),0)+1
     result["degree_histogram"]=hist

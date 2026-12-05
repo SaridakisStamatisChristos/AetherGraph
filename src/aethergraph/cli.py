@@ -37,7 +37,7 @@ def main(argv=None):
     q=sub.add_parser("metrics-export");q.add_argument("project");q.add_argument("--run",required=True);q.add_argument("--out",required=True)
     q=sub.add_parser("plot");q.add_argument("project");q.add_argument("--run",required=True);q.add_argument("--metric",required=True);q.add_argument("--out",required=True);q.add_argument("--theme",default="paper")
     q=sub.add_parser("video");q.add_argument("project");q.add_argument("--frames",required=True);q.add_argument("--out",required=True)
-    q=sub.add_parser("exchange");q.add_argument("action",choices=["export"]);q.add_argument("project");q.add_argument("--out",required=True)
+    q=sub.add_parser("exchange");q.add_argument("action",choices=["export"]);q.add_argument("project");q.add_argument("--out",required=True);q.add_argument("--run");q.add_argument("--layout",default="circular");q.add_argument("--theme",default="paper")
     q=sub.add_parser("serve");q.add_argument("--port",type=int,default=8774);q.add_argument("--workspace",default="aethergraph-workspace")
     a=p.parse_args(argv)
     try:
@@ -88,7 +88,9 @@ def main(argv=None):
             result=encode_result(result)
             if a.out:write_json(a.out,result,False)
             emit(result)
-        elif a.command=="replay":emit(replay(g,read(a.events),read(a.queries)))
+        elif a.command=="replay":
+            from .wire import encode_result
+            emit(encode_result({"snapshots":replay(g,read(a.events),read(a.queries))}))
         elif a.command in ("render","animate"):
             r=GraphResult.from_dict(read(a.run)) if a.run else None
             if r:g=project.graph(r.to_dict()["input_hash"])
@@ -106,7 +108,10 @@ def main(argv=None):
                 if Path(a.out).exists():raise FileExistsError(a.out)
                 plot_metrics(r,a.metric,a.out,a.theme)
         elif a.command=="video":emit(video(a.frames,a.out))
-        elif a.command=="exchange":write_exchange(g,a.out)
+        elif a.command=="exchange":
+            r=GraphResult.from_dict(read(a.run)) if a.run else None
+            if r:g=project.graph(r.to_dict()["input_hash"])
+            write_exchange(g,a.out,r,build_scene(g,r,a.layout,theme=a.theme))
         return 0
     except (GraphError,KeyError,FileNotFoundError,FileExistsError,TypeError) as e:
         print(str(e),file=sys.stderr);return 2

@@ -77,7 +77,7 @@ class Jobs:
         if not isinstance(options,dict) or not isinstance(method,str):raise GraphError("invalid job request")
         if self.active and len(self.pending)>=self.max_pending:raise GraphError("queue full")
         doc=graph.to_dict()
-        if len(canonical(doc).encode("utf-8"))>MAX_OUTPUT:raise GraphError("worker input budget exceeded")
+        if len(canonical({"graph":doc,"options":options}).encode("utf-8"))>MAX_OUTPUT:raise GraphError("worker input budget exceeded")
         i=uuid.uuid4().hex;self.records[i]={"id":i,"status":"queued","graph_hash":graph.hash,"progress":{"done":0,"total":None}}
         self.pending.append((i,doc,method,options,timeout));self.poll();return i
     def _stop(self,status,detail=None):
@@ -85,7 +85,19 @@ class Jobs:
         if status=="cancelled":
             cancel.set();p.join(.2)
         else:p.join(.1)
-        if p.is_alive():p.terminate()
+        if p.is_alive():
+            # Include children such as FFmpeg before terminating the worker.
+            try:children=psutil.Process(p.pid).children(recursive=True)
+            except (psutil.NoSuchProcess,psutil.AccessDenied):children=[]
+            for child in reversed(children):
+                try:child.terminate()
+                except (psutil.NoSuchProcess,psutil.AccessDenied):pass
+            p.terminate()
+            _,alive=psutil.wait_procs(children,timeout=1)
+            for child in alive:
+                try:child.kill()
+                except (psutil.NoSuchProcess,psutil.AccessDenied):pass
+            psutil.wait_procs(alive,timeout=1)
         p.join(2)
         if p.is_alive():p.kill();p.join()
         conn.close();p.close();tmp.cleanup()

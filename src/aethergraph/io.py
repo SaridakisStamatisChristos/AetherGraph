@@ -79,10 +79,16 @@ def csv_graph(raw,o,node_raw=None):
     def attrs(row,m):
         missing=o.get("missing_marker")
         return {k:convert(row[col],schema[k],null) for k,col in m.items() if missing is None or row[col]!=missing}
+    def mapped_rows(data,kind,convert_row):
+        records=[]
+        for i,row in enumerate(rows(data),2):
+            try:records.append(convert_row(row))
+            except (KeyError,ValueError,TypeError) as e:raise GraphError(f"CSV {kind} row {i}: {e}") from e
+        return records
     try:
-        edges=[dict(id=r[o["edge_id"]],source=r[o["source"]],target=r[o["target"]],attributes=attrs(r,mapping)) for r in rows(raw)]
+        edges=mapped_rows(raw,"edge",lambda r:dict(id=r[o["edge_id"]],source=r[o["source"]],target=r[o["target"]],attributes=attrs(r,mapping)))
         if "nodes" in o:
-            nodes=[dict(id=r[o["node_id"]],label=r[o["node_label"]] if "node_label" in o else r[o["node_id"]],attributes=attrs(r,nm)) for r in rows(node_raw if node_raw is not None else read_bytes(o["nodes"]))]
+            nodes=mapped_rows(node_raw if node_raw is not None else read_bytes(o["nodes"]),"node",lambda r:dict(id=r[o["node_id"]],label=r[o["node_label"]] if "node_label" in o else r[o["node_id"]],attributes=attrs(r,nm)))
         elif o.get("discover_nodes") is True: nodes=[{"id":i} for i in sorted({e[k] for e in edges for k in ("source","target")})]
         else: raise GraphError("explicit node table or discovery required")
     except (KeyError,ValueError) as e: raise GraphError("CSV mapping/conversion failed: "+str(e)) from e
