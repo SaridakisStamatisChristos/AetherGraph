@@ -102,7 +102,7 @@ def render_scene(scene,path,format=None):
     from io import BytesIO
     path=Path(path); fmt=format or path.suffix.lstrip(".")
     if fmt not in ("png","svg"):raise GraphError("PNG or SVG required")
-    c=scene["colors"]; dpi=100
+    c=scene["colors"]; dpi=100*max(.5,min(scene["width"]/1280,scene["height"]/720))
     with matplotlib.rc_context({"svg.fonttype":"none","font.family":"DejaVu Sans","text.usetex":False,"text.parse_math":False}):
         fig,ax=plt.subplots(figsize=(scene["width"]/dpi,scene["height"]/dpi),dpi=dpi)
         try:
@@ -111,25 +111,31 @@ def render_scene(scene,path,format=None):
             panel=small and bool(scene.get("summary"))
             fig.subplots_adjust(left=.06,right=.73 if panel else .94,bottom=.15,top=.82)
             p={n["id"]:n for n in scene["nodes"]}
+            labels=[]
             for e in scene["edges"] if scene.get("layers",{}).get("edges",True) else []:
                 u,v=e["source"],e["target"];a,b=p[u]["position"],p[v]["position"]
                 color=c["highlight"] if e["selected"] else c["edge"]; lw=2.5 if e["selected"] else 1.1
                 if e.get("cut"):color=c["foreground"]
                 style="--" if e.get("cut") else "-"
+                label=f'{e["flow"]}/{e["capacity"]}' if e.get("flow") is not None else e["attributes"].get(scene.get("edge_field"))
+                if not scene.get("layers",{}).get("labels",True):label=None
                 if u==v:
                     rad=.20+.10*e.get("loop_index",0)
                     x,y=a
                     loop=MplPath([(x-.055,y+.055),(x-rad,y+rad*2),(x+rad,y+rad*2),(x+.055,y+.055)],[MplPath.MOVETO,MplPath.CURVE4,MplPath.CURVE4,MplPath.CURVE4])
                     ax.add_patch(FancyArrowPatch(path=loop,arrowstyle="-|>" if scene["kind"].startswith("directed") else "-",mutation_scale=16 if small else 12,color=color,linewidth=lw))
+                    if label is not None and len(scene["edges"])<=40:labels.append((str(label),(x,y+rad*1.5),(9,5)))
                 else:
                     ax.add_patch(FancyArrowPatch(a,b,arrowstyle="-|>" if scene["kind"].startswith("directed") else "-",connectionstyle="arc3,rad="+str(e["curvature"]),shrinkA=math.sqrt(p[u]["area"])/2,shrinkB=math.sqrt(p[v]["area"])/2,mutation_scale=16 if small else 12,color=color,linewidth=lw,linestyle=style))
-                    label=f'{e["flow"]}/{e["capacity"]}' if e.get("flow") is not None else e["attributes"].get(scene.get("edge_field"))
                     if label is not None and len(scene["edges"])<=40:
                         dx,dy=b[0]-a[0],b[1]-a[1];rad=e["curvature"]
-                        ax.annotate(str(label),((a[0]+b[0])/2+dy*rad/2,(a[1]+b[1])/2-dx*rad/2),xytext=(0,5),textcoords="offset points",fontsize=11 if small else 8,color=c["foreground"],ha="center",bbox=dict(facecolor=c["background"],edgecolor="none",pad=1.5))
+                        # Shift labels along vertical/horizontal edges to avoid
+                        # the central crossing in a circular flow layout.
+                        fraction=.37 if e.get("flow") is not None else .5
+                        labels.append((str(label),(a[0]+dx*fraction+dy*rad/2,a[1]+dy*fraction-dx*rad/2),(0,5)))
             for n in scene["nodes"]:
                 x,y=n["position"];group=n.get("community");palette=plt.get_cmap("tab20")
-                color=c["highlight"] if n["selected"] else palette(group%20) if group is not None else c["node"]
+                color=c["highlight"] if n["selected"] else ("#666666" if group%2==0 else "#dddddd") if group is not None and scene["theme"]=="print" else palette(group%20) if group is not None else c["node"]
                 marker=["o","s","^","D","v","P"][group%6] if group is not None else "o"
                 ax.scatter([x],[y],s=n["area"],color=color,marker=marker,edgecolors=c["foreground"],linewidths=.6,zorder=3)
                 if len(p)<=100 and scene.get("layers",{}).get("labels",True):ax.annotate(n["label"],(x,y),xytext=(0,17 if small else 12),textcoords="offset points",ha="center",fontsize=13 if small else 9,color=c["foreground"],zorder=4)
@@ -137,6 +143,16 @@ def render_scene(scene,path,format=None):
             if "camera" in scene:
                 cx,cy=scene["camera"]["center"];z=scene["camera"]["zoom"];xlo,xhi=ax.get_xlim();ylo,yhi=ax.get_ylim();rx=(xhi-xlo)/(2*z);ry=(yhi-ylo)/(2*z)
                 ax.set_xlim(cx-rx,cx+rx);ax.set_ylim(cy-ry,cy+ry)
+            # Bounded deterministic collision avoidance in display coordinates.
+            fig.canvas.draw()
+            renderer=fig.canvas.get_renderer()
+            occupied=[t.get_window_extent(renderer).expanded(1.05,1.1) for t in ax.texts]
+            for value,xy,offset in labels:
+                t=ax.annotate(value,xy,xytext=offset,textcoords="offset points",fontsize=11 if small else 8,color=c["foreground"],ha="center",bbox=dict(facecolor=c["background"],edgecolor="none",pad=1.5))
+                for dx,dy in (offset,(0,15),(12,6),(-12,6),(0,-14),(18,-12),(-18,-12)):
+                    t.set_position((dx,dy));box=t.get_window_extent(renderer).expanded(1.08,1.15)
+                    if not any(box.overlaps(other) for other in occupied):break
+                occupied.append(box)
             if panel:
                 fig.text(.77,.74,"COMPUTED RESULT",fontsize=11,weight="bold",color=c["foreground"])
                 for idx,(key,value) in enumerate(scene["summary"].items()):
@@ -168,6 +184,10 @@ def animate(graph,result,directory,frames=60,fps=30,keyframes=None,cancelled=Non
             fraction=i/max(frames-1,1); end=math.ceil(fraction*len(trace)); selected={e.get("edge") for e in trace[:end] if e["operation"] in ("discover","relax")}
             current=frame_scene(scene,tracks,i)
             current["edges"]=[dict(e,selected=e["id"] in selected if trace else e["selected"] and fraction>=.5) for e in current["edges"]]
+            if trace:
+                visited={e.get("node") for e in trace[:end] if e["operation"] in ("discover","visit","settle","relax")}
+                current["nodes"]=[dict(n,selected=n["id"] in visited) for n in current["nodes"]]
+                current.pop("summary",None)
             if trace:current["status"]+=f" · recorded events {end}/{len(trace)}"
             p=render_scene(current,directory/f"frame-{i:06d}.png")
             manifest["frames"].append(dict(index=i,time_numerator=i,time_denominator=fps,event_count=end,file=p.name,sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
