@@ -40,7 +40,7 @@ def descriptive(graph,field=None):
 def centrality(graph):
     if graph.multi: raise Unsupported("centralities require simple graph")
     g=network(graph); rev=g.reverse(copy=False) if graph.directed else g
-    if len(g)*max(1,g.number_of_edges())>20_000_000: raise GraphError("centrality work budget exceeded")
+    if len(g)>2000 or len(g)*max(1,g.number_of_edges())>20_000_000: raise GraphError("centrality work budget exceeded")
     return dict(closeness=nx.closeness_centrality(rev,wf_improved=True),harmonic=nx.harmonic_centrality(rev),betweenness=nx.betweenness_centrality(g,normalized=True),convention="outward unweighted WF; harmonic unnormalized; normalized betweenness")
 
 def pagerank(graph,field=None,alpha=.85,tolerance=1e-10,max_iter=1000):
@@ -48,6 +48,7 @@ def pagerank(graph,field=None,alpha=.85,tolerance=1e-10,max_iter=1000):
     w=None if field is None else numeric(graph,field,"strength")
     if w is not None and any(x<0 for x in w.values()): raise GraphError("negative strength")
     g=network(graph,w); ns=list(g); n=len(ns)
+    if max_iter*(n+g.number_of_edges())>200_000_000:raise GraphError("PageRank work budget exceeded")
     if not n:return dict(values={},residual=None,converged=True,iterations=0,reason="empty graph")
     adj={u:[] for u in ns}
     for e in graph.to_dict()["edges"]:

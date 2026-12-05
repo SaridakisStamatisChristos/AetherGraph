@@ -1,0 +1,82 @@
+{
+  "shortest-paths": {
+    "distance": 2,
+    "note": "a→b cost 0 plus b→c cost 2 beats direct 5"
+  },
+  "unreachable": {
+    "outcome": "UNREACHABLE"
+  },
+  "signed-path": {
+    "distance": -1
+  },
+  "negative-cycle": {
+    "outcome": "NEGATIVE_CYCLE_AFFECTED",
+    "unaffected_target": "d is unreachable"
+  },
+  "bfs-vs-weight": {
+    "distance": 1
+  },
+  "scc": {
+    "strong": [
+      [
+        "a",
+        "b"
+      ],
+      [
+        "c",
+        "d"
+      ],
+      [
+        "e"
+      ]
+    ]
+  },
+  "dag": {
+    "topological": [
+      "a",
+      "b",
+      "c",
+      "d"
+    ]
+  },
+  "forest": {
+    "total": 2
+  },
+  "flow": {
+    "value": 5
+  },
+  "centrality": {
+    "betweenness": {
+      "a": 0,
+      "b": 1,
+      "c": 0
+    }
+  },
+  "pagerank": {
+    "probability_sum": 1,
+    "note": "isolated d contributes dangling mass"
+  },
+  "communities": {
+    "modularity": 0.5
+  },
+  "er": {
+    "nodes": 20,
+    "note": "G(n,p) 3 p values ×4 seeds in experiment"
+  },
+  "ba-ws": {
+    "nodes": 20,
+    "edges": 36,
+    "ws_edges": 40
+  },
+  "dynamic": {
+    "before": 2,
+    "after": 5
+  },
+  "parallel": {
+    "distance": 2,
+    "edges": [
+      "e1",
+      "e3"
+    ]
+  }
+}

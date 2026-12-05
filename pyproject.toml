@@ -15,7 +15,7 @@ aethergraph = "aethergraph.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 [tool.setuptools.package-data]
-aethergraph = ["web/*", "web/vendor/*", "examples/*.json", "schemas/*.json"]
+aethergraph = ["web/*", "web/vendor/*", "examples/*.json", "schemas/*.json", "THIRD_PARTY_NOTICES.md"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["oracle: exhaustive independent scientific qualification", "release: native browser/installed-wheel qualification"]

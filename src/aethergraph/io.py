@@ -38,12 +38,13 @@ def load_graph(path,format="json",options=None):
             if not isinstance(d,dict):raise GraphError("graph object required")
             d["provenance"]={"raw_sha256":hashlib.sha256(raw).hexdigest(),"format":"json","source_provenance":d.get("provenance",{})}
         return GraphSpec(d)
-    if format=="csv": d=csv_graph(raw,options)
+    node_raw=read_bytes(options["nodes"]) if format=="csv" and "nodes" in options else None
+    if format=="csv": d=csv_graph(raw,options,node_raw)
     elif format=="graphml": d=graphml(raw,options)
     else: raise GraphError("unsupported import format")
     transform=dict(options)
     if format=="csv" and "nodes" in transform:
-        transform["nodes_sha256"]=hashlib.sha256(read_bytes(transform.pop("nodes"))).hexdigest()
+        transform.pop("nodes");transform["nodes_sha256"]=hashlib.sha256(node_raw).hexdigest()
     d["provenance"]={"raw_sha256":hashlib.sha256(raw).hexdigest(),"transform_sha256":digest(transform),"format":format}
     if "nodes_sha256" in transform:d["provenance"]["nodes_sha256"]=transform["nodes_sha256"]
     return GraphSpec(d)
@@ -73,7 +74,7 @@ def convert(v,s,null):
         return v=="true"
     return v
 
-def csv_graph(raw,o):
+def csv_graph(raw,o,node_raw=None):
     schema=o.get("attribute_schema",{}); mapping=o.get("edge_attributes",{}); nm=o.get("node_attributes",{}); null=o.get("null_marker","")
     def attrs(row,m):
         missing=o.get("missing_marker")
@@ -81,7 +82,7 @@ def csv_graph(raw,o):
     try:
         edges=[dict(id=r[o["edge_id"]],source=r[o["source"]],target=r[o["target"]],attributes=attrs(r,mapping)) for r in rows(raw)]
         if "nodes" in o:
-            nodes=[dict(id=r[o["node_id"]],label=r[o["node_label"]] if "node_label" in o else r[o["node_id"]],attributes=attrs(r,nm)) for r in rows(read_bytes(o["nodes"]))]
+            nodes=[dict(id=r[o["node_id"]],label=r[o["node_label"]] if "node_label" in o else r[o["node_id"]],attributes=attrs(r,nm)) for r in rows(node_raw if node_raw is not None else read_bytes(o["nodes"]))]
         elif o.get("discover_nodes") is True: nodes=[{"id":i} for i in sorted({e[k] for e in edges for k in ("source","target")})]
         else: raise GraphError("explicit node table or discovery required")
     except (KeyError,ValueError) as e: raise GraphError("CSV mapping/conversion failed: "+str(e)) from e

@@ -24,7 +24,7 @@ function methodOptions(){if(!state)return;const m=$('methods').value,g=state.gra
  if(m.startsWith('community.'))o={seed:0,gamma:1};
  if(m==='metrics.pagerank')o={alpha:.85,tolerance:1e-10};
  const template=examples[g.id];if(template&&template.method===m)o=template.options;
- $('options').value=JSON.stringify(o,null,2);const cap=state.methods.find(x=>x.id===m);$('methodHint').textContent=cap?'Domain: '+cap.domain+' · options: '+cap.options.join(', '):'';
+ $('options').value=JSON.stringify(o,null,2);const cap=state.methods.find(x=>x.id===m);$('methodHint').textContent=cap?'Domain: '+cap.domain+' · '+cap.complexity+' · '+cap.evidence+' · required: '+cap.required.join(', ')+' · options: '+cap.options.join(', '):'';
 }
 async function load(revision='',keepResult=false){stopTrace();const e=++epoch;const data=await api(purl('/graph')+(revision?'?revision='+encodeURIComponent(revision):''));if(e!==epoch)return;state=data;replayRows=null;
  if(!keepResult){result=null;runId=null;$('result').textContent=''}

@@ -1,6 +1,9 @@
 from dataclasses import dataclass, field
 import json
 import time
+import sys
+import platform
+import importlib.metadata
 import networkx as nx
 from .model import GraphSpec, canonical, digest, validate_graph, edit_graph
 from .errors import GraphError, Unsupported
@@ -27,8 +30,26 @@ METHODS={
 def compatible(graph, domain):
     return domain=="all" or (domain=="directed" and graph.directed) or (domain=="simple" and not graph.multi) or graph.kind==domain
 
+METHOD_CONTRACTS={
+    "traversal.bfs":("O(V+E)",["source"],"exact","bfs-vs-weight"),
+    "traversal.dfs":("O(V+E)",["source"],"exact","shortest-paths"),
+    "shortest.dijkstra":("O((V+E) log V)",["source","field"],"exact or numerical","shortest-paths"),
+    "shortest.bellman_ford":("O(VE)",["source","field"],"exact or numerical","signed-path"),
+    "structure.components":("O(V+E) provider; bounded reference",[],"structural","scc"),
+    "spanning.kruskal":("O(E log E)",["field"],"exact or numerical","forest"),
+    "flow.maximum":("O(VE²)",["source","sink","field"],"exact integral","flow"),
+    "metrics.descriptive":("degree O(V+E); clustering degree-dependent",[],"numerical","er"),
+    "metrics.centrality":("O(VE) unweighted; 2000-node cap",[],"numerical","centrality"),
+    "metrics.pagerank":("O(iterations × (V+E))",[],"residual","pagerank"),
+    "community.louvain":("heuristic; work depends on graph",[],"heuristic","communities"),
+    "community.greedy":("heuristic; work depends on graph",[],"heuristic","communities")
+}
 def list_methods(graph=None):
-    return [dict(id=k,domain=d,options=sorted(o),applicable=graph is None or compatible(graph,d),version="1") for k,(d,o) in METHODS.items()]
+    rows=[]
+    for k,(d,o) in METHODS.items():
+        applicable=graph is None or compatible(graph,d);complexity,required,evidence,example=METHOD_CONTRACTS[k]
+        rows.append(dict(id=k,domain=d,options=sorted(o),required=required,applicable=applicable,reason=None if applicable else "incompatible graph kind",version="1",complexity=complexity,evidence=evidence,trace=k.startswith(("traversal.","shortest.")),example=example))
+    return rows
 
 @dataclass(frozen=True)
 class MethodRequest:
@@ -80,6 +101,7 @@ def run_algorithm(graph,request):
     if m not in METHODS: raise Unsupported("method not registered")
     domain,allowed=METHODS[m]
     if not compatible(graph,domain): raise Unsupported("incompatible graph kind")
+    if not isinstance(request.options,dict):raise GraphError("method options must be an object")
     o=json.loads(canonical(request.options))
     if set(o)-allowed: raise GraphError("unknown method option")
     start=time.perf_counter()
@@ -102,4 +124,8 @@ def run_algorithm(graph,request):
     if m.startswith("community."): r["scientific_status"]="heuristic" if p["modularity"] is not None else "undefined"
     if m=="metrics.pagerank": r["scientific_status"]="numeric_residual_checked" if check["verified"] and p["values"] else "undefined" if not p["values"] else "provider_result_only"
     r["verification"]=check
+    r["environment"]={"python":sys.version.split()[0],"platform":platform.platform(),"dependencies":{name:importlib.metadata.version(name) for name in ("networkx","numpy","scipy")}}
+    r["warnings"]=[]
+    if not check["verified"]:r["warnings"].append({"code":"verification_unavailable_or_rejected","severity":"warning","message":check["reason"]})
+    if p.get("trace_truncated"):r["warnings"].append({"code":"trace_truncated","severity":"info","message":"Recorded trace is a bounded prefix"})
     return GraphResult.from_dict(r)

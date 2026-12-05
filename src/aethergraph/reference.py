@@ -10,22 +10,25 @@ def structure_check(graph, data):
     edges=d["edges"]
     if len(nodes)>100 or len(edges)>500:
         return None
-    def reach(start, directed, omit_edge=None, omit_node=None):
-        seen={start}
-        while True:
-            nxt=seen.copy()
-            for e in edges:
-                u,v=e["source"],e["target"]
-                if e["id"]==omit_edge or omit_node in (u,v):continue
-                if u in seen:nxt.add(v)
-                if not directed and v in seen:nxt.add(u)
-            if nxt==seen:return seen
-            seen=nxt
+    def reach(start, directed, omit_edge=None, omit_node=None, reverse=False):
+        adj={v:[] for v in nodes if v!=omit_node}
+        for e in edges:
+            u,v=e["source"],e["target"]
+            if e["id"]==omit_edge or omit_node in (u,v):continue
+            if reverse:u,v=v,u
+            adj[u].append(v)
+            if not directed:adj[v].append(u)
+        seen={start};queue=[start]
+        while queue:
+            u=queue.pop()
+            for v in adj[u]:
+                if v not in seen:seen.add(v);queue.append(v)
+        return seen
     def groups(strong=False, omit_edge=None, omit_node=None):
         pending=nodes-{omit_node};out=[]
         while pending:
             u=min(pending);c=reach(u,strong,omit_edge,omit_node)
-            if strong:c={v for v in c if u in reach(v,True)}
+            if strong:c&=reach(u,True,omit_edge,omit_node,reverse=True)
             out.append(sorted(c));pending-=c
         return sorted(out)
     if graph.directed:

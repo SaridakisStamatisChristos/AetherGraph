@@ -34,11 +34,15 @@ def export_examples(directory):
     from .sdk import run_algorithm,MethodRequest
     from .model import edit_graph
     root=Path(directory);root.mkdir(parents=True,exist_ok=False)
+    import json
+    from importlib.resources import files
+    expectations=json.loads(files("aethergraph").joinpath("examples/expectations.json").read_text(encoding="utf-8"))
     items=[]
     for name,(g,m,o) in catalog().items():
         project=Project.create(root/name,g);r=run_algorithm(g,MethodRequest(m,o));project.record(r)
         write_json(root/name/"options.json",o,False)
-        write_json(root/name/"expected.json",r.to_wire(),False)
+        write_json(root/name/"reference-expectation.json",expectations[name],False)
+        write_json(root/name/"observed.json",r.to_wire(),False)
         items.append({"id":name,"graph_hash":g.hash,"method":m,"options":o})
         if name=="dynamic":
             event={"tick":10,"sequence":0,"event_id":"increase-cost","expected_hash":g.hash,"operations":[{"kind":"set_edge_attribute","edge_id":"e0","field":"w","old":0,"new":6}]}

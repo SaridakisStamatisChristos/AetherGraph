@@ -7,7 +7,7 @@ def make_graph(spec):
     if type(n) is not int or not 0<=n<=2000 or type(seed) is not int: raise GraphError("invalid generation budget or seed")
     if family=="er":
         p=spec.get("p")
-        if type(p) not in (int,float) or not 0<=p<=1 or n*(n-1)//2>2_000_000: raise GraphError("invalid ER parameters")
+        if type(p) not in (int,float) or not 0<=p<=1 or n*(n-1)//2>2_000_000 or n*(n-1)//2*p>200_000: raise GraphError("invalid ER parameters")
         g=nx.gnp_random_graph(n,p,seed=seed)
     elif family=="ba":
         m=spec.get("m")

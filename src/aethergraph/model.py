@@ -30,7 +30,14 @@ def strict_json(data):
             v=float(s)
             if not math.isfinite(v):raise GraphError("nonfinite JSON number")
             return v
-        return json.loads(data, object_pairs_hook=pairs, parse_constant=constant, parse_float=finite)
+        obj=json.loads(data, object_pairs_hook=pairs, parse_constant=constant, parse_float=finite)
+        stack=[(obj,0)]
+        while stack:
+            value,depth=stack.pop()
+            if depth>32:raise GraphError("JSON depth limit")
+            if isinstance(value,dict):stack.extend((v,depth+1) for v in value.values())
+            elif isinstance(value,list):stack.extend((v,depth+1) for v in value)
+        return obj
     except (ValueError, RecursionError, UnicodeError) as e:
         raise GraphError(str(e)) from e
 

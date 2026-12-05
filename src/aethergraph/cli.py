@@ -92,7 +92,9 @@ def main(argv=None):
         elif a.command in ("render","animate"):
             r=GraphResult.from_dict(read(a.run)) if a.run else None
             if r:g=project.graph(r.to_dict()["input_hash"])
-            if a.command=="render":render_scene(build_scene(g,r,a.layout,theme=a.theme),a.out,a.format)
+            if a.command=="render":
+                if Path(a.out).exists():raise FileExistsError(a.out)
+                render_scene(build_scene(g,r,a.layout,theme=a.theme),a.out,a.format)
             else:
                 if r is None:raise GraphError("animation requires recorded result")
                 emit(animate(g,r,a.frames,a.count,a.fps,keyframes=read(a.keyframes) if a.keyframes else None,layout=a.layout,theme=a.theme))
@@ -100,7 +102,9 @@ def main(argv=None):
             from .publication import export_metrics,plot_metrics
             r=GraphResult.from_dict(read(a.run));project.graph(r.to_dict()["input_hash"])
             if a.command=="metrics-export":emit(export_metrics(r,a.out))
-            else:plot_metrics(r,a.metric,a.out,a.theme)
+            else:
+                if Path(a.out).exists():raise FileExistsError(a.out)
+                plot_metrics(r,a.metric,a.out,a.theme)
         elif a.command=="video":emit(video(a.frames,a.out))
         elif a.command=="exchange":write_exchange(g,a.out)
         return 0
