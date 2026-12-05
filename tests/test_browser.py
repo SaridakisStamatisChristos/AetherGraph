@@ -11,7 +11,7 @@ import pytest
 
 @pytest.mark.release
 def test_offline_browser(tmp_path):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright,expect
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
     url=f"http://127.0.0.1:{port}";log=tmp_path/"server.log"
@@ -38,7 +38,7 @@ def test_offline_browser(tmp_path):
                 page.goto(url);page.locator("#status").filter(has_text="Offline workspace ready").wait_for(timeout=30000)
                 assert page.locator("#canvas canvas").count()>0
                 page.locator("#run").click()
-                page.wait_for_function("document.getElementById('result').textContent.includes('\"distance\": 2')",timeout=30000)
+                expect(page.locator("#result")).to_contain_text('"distance": 2',timeout=30000)
                 page.locator("#editId").fill("e0");page.locator("#op").select_option("set_edge_attribute");page.locator("#field").fill("w");page.locator("#value").fill("9007199254740993")
                 page.locator("#stage").click();page.locator("#status").filter(has_text="Unsafe number").wait_for()
                 page.locator("#value").fill('"9007199254740993"');page.locator("#stage").click();page.locator("#commit").click()
@@ -47,7 +47,7 @@ def test_offline_browser(tmp_path):
                 page.locator("#methods").select_option("shortest.dijkstra")
                 page.locator("#options").fill('{"source":"a","target":"c","field":"w"}')
                 page.locator("#run").click()
-                page.wait_for_function("document.getElementById('result').textContent.includes('\"distance\": 5')",timeout=30000)
+                expect(page.locator("#result")).to_contain_text('"distance": 5',timeout=30000)
                 page.locator("#svgExport").click();page.locator("#downloads a").wait_for(timeout=30000)
                 assert page.request.get(url+page.locator("#downloads a").get_attribute("href")).status==200
                 evidence=os.getenv("AETHERGRAPH_BROWSER_EVIDENCE")

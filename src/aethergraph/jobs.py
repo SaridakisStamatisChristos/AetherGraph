@@ -95,7 +95,7 @@ class Jobs:
             i,p,c,start,timeout,tmp,cancel,progress=self.active
             with progress.get_lock():done,total=progress[:]
             self.records[i]["progress"]={"done":done,"total":total or None}
-            if time.monotonic()-start>=timeout:self._stop("timeout",{"reason":"wall budget exceeded"})
+            if time.perf_counter()-start>=timeout:self._stop("timeout",{"reason":"wall budget exceeded"})
             else:
                 rss=0
                 try:rss=psutil.Process(p.pid).memory_info().rss
@@ -120,7 +120,7 @@ class Jobs:
             try:p.start()
             except Exception:
                 read.close();write.close();p.close();tmp.cleanup();self.records[i].update(status="failed",detail={"reason":"spawn failed"});return
-            write.close();self.records[i]["status"]="running";self.active=(i,p,read,time.monotonic(),t,tmp,cancel,progress)
+            write.close();self.records[i]["status"]="running";self.active=(i,p,read,time.perf_counter(),t,tmp,cancel,progress)
     def get(self,i):
         self.poll();return dict(self.records[i])
     def cancel(self,i):
