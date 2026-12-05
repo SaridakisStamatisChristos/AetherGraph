@@ -1,6 +1,7 @@
 """Spawn workers: small control messages, bounded disk result, RSS watchdog."""
 import multiprocessing as mp
 import time
+from datetime import datetime,timezone
 import uuid
 import hashlib
 import tempfile
@@ -12,6 +13,7 @@ from .sdk import MethodRequest,run_algorithm
 from .errors import GraphError
 
 MAX_OUTPUT=16*1024*1024
+def now():return datetime.now(timezone.utc).isoformat()
 
 def _worker(conn,graph,method,options,out,cancel,progress):
     try:
@@ -78,7 +80,7 @@ class Jobs:
         if self.active and len(self.pending)>=self.max_pending:raise GraphError("queue full")
         doc=graph.to_dict()
         if len(canonical({"graph":doc,"options":options}).encode("utf-8"))>MAX_OUTPUT:raise GraphError("worker input budget exceeded")
-        i=uuid.uuid4().hex;self.records[i]={"id":i,"status":"queued","graph_hash":graph.hash,"progress":{"done":0,"total":None}}
+        i=uuid.uuid4().hex;self.records[i]={"id":i,"status":"queued","graph_hash":graph.hash,"queued_at":now(),"timeout_seconds":timeout,"progress":{"done":0,"total":None}}
         self.pending.append((i,doc,method,options,timeout));self.poll();return i
     def _stop(self,status,detail=None):
         i,p,conn,start,timeout,tmp,cancel,progress=self.active
@@ -101,7 +103,7 @@ class Jobs:
         p.join(2)
         if p.is_alive():p.kill();p.join()
         conn.close();p.close();tmp.cleanup()
-        self.records[i].update(status=status,detail=detail);self.active=None
+        self.records[i].update(status=status,detail=detail,finished_at=now());self.active=None
     def poll(self):
         if self.active:
             i,p,c,start,timeout,tmp,cancel,progress=self.active
@@ -131,16 +133,16 @@ class Jobs:
             p=self.ctx.Process(target=_worker,args=(write,g,m,o,str(Path(tmp.name)/"result.json"),cancel,progress))
             try:p.start()
             except Exception:
-                read.close();write.close();p.close();tmp.cleanup();self.records[i].update(status="failed",detail={"reason":"spawn failed"});return
-            write.close();self.records[i]["status"]="running";self.active=(i,p,read,time.perf_counter(),t,tmp,cancel,progress)
+                read.close();write.close();p.close();tmp.cleanup();self.records[i].update(status="failed",detail={"reason":"spawn failed"},finished_at=now());return
+            write.close();self.records[i].update(status="running",started_at=now());self.active=(i,p,read,time.perf_counter(),t,tmp,cancel,progress)
     def get(self,i):
         self.poll();return dict(self.records[i])
     def cancel(self,i):
         if self.active and self.active[0]==i:self._stop("cancelled")
         elif self.records[i]["status"]=="queued":
-            self.pending=deque(x for x in self.pending if x[0]!=i);self.records[i]["status"]="cancelled"
+            self.pending=deque(x for x in self.pending if x[0]!=i);self.records[i].update(status="cancelled",finished_at=now(),detail={"reason":"cancelled before start"})
         return self.get(i)
     def close(self):
-        for i,*_ in self.pending:self.records[i]["status"]="cancelled"
+        for i,*_ in self.pending:self.records[i].update(status="cancelled",finished_at=now(),detail={"reason":"server shutdown"})
         self.pending.clear()
         if self.active:self._stop("cancelled")

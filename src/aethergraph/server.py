@@ -14,7 +14,7 @@ from .io import Project,safe_path,write_json,read_bytes,load_graph,set_scene_pre
 from .model import GraphSpec,strict_json,digest
 from .sdk import list_methods,GraphResult
 from .examples import catalog
-from .jobs import Jobs
+from .jobs import Jobs,now
 from .errors import GraphError,Conflict
 from .render import build_scene,render_scene
 from .exchange import write_exchange
@@ -71,7 +71,7 @@ def create_app(workspace,port=8774):
         if path.is_symlink():continue
         row=strict_json(read_bytes(path))
         if row.get("status") in ("queued","running"):
-            row.update(status="failed",detail={"reason":"server restarted before job completed"});write_json(path,row)
+            row.update(status="failed",detail={"reason":"server restarted before job completed"},finished_at=now());write_json(path,row)
         if row.get("status") in ("completed","failed","cancelled","timeout") and re.fullmatch(r"[A-Za-z0-9_-]{1,80}",row.get("project","")):
             p=Project(safe_path(root,row["project"]))
             if (p.root/"project.json").is_file():p.record_operation(row)

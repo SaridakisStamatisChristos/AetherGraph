@@ -90,5 +90,6 @@ def paths(graph, method, source, target=None, field=None, trace_limit=10000):
                 if v not in pred or len(nodes)>=len(adj): raise NumericError("invalid predecessor chain")
                 v,i=pred[v]; nodes.append(v); edges.append(i)
             nodes.reverse(); edges.reverse()
-        out.update(outcome=status,nodes=nodes,edges=edges,distance=labels[target])
+        spec=graph.to_dict()["attribute_schema"].get(field,{}) if field else {}
+        out.update(outcome=status,nodes=nodes,edges=edges,distance=labels[target],distance_type=spec.get("type","int64"),distance_unit=spec.get("unit","edges" if weights is None else "declared edge units"),distance_reason=None if status=="FINITE" else status.lower())
     return out

@@ -90,7 +90,12 @@ def main():
             m["sdk_dijkstra_with_certificate"]=timed(lambda:run_algorithm(g,request),verify_path)
             m["sdk_bfs_with_certificate"]=timed(lambda:run_algorithm(g,bfs),verify_path)
             m["components"]=timed(lambda:run_algorithm(g,MethodRequest("structure.components")))
-            m["pagerank"]=timed(lambda:run_algorithm(g,MethodRequest("metrics.pagerank",{"max_iter":100})),lambda r:None if r.to_dict()["data"]["converged"] else (_ for _ in ()).throw(RuntimeError("PageRank did not converge")))
+            rank_request=MethodRequest("metrics.pagerank")
+            def rank_validate(r):
+                if not r.to_dict()["data"]["converged"] or not verify_result(g,r)["verified"]:raise RuntimeError("PageRank did not converge or residual rejected")
+            rank_validate(run_algorithm(g,rank_request))
+            row["pagerank_options"]={"max_iter":1000,"alpha":.85,"tolerance":1e-10,"note":"application default; previous 100-iteration stress failure retained in earlier report"}
+            m["pagerank"]=timed(lambda:run_algorithm(g,rank_request),rank_validate)
             if n<=500:
                 m["spring_layout"]=timed(lambda:build_scene(g,layout="spring",seed=193))
                 s=build_scene(g)

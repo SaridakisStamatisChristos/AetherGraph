@@ -22,6 +22,11 @@ def metric_rows(result):
             out.append(dict(metric=field,id="graph",value=p[field],unit="declared edge units" if field in ("distance","total","value") else "dimensionless",reason=(p.get(field+"_reason") or p.get("reason") or p.get("outcome") or "undefined") if p[field] is None else None))
     for j,g in enumerate(p.get("groups",[])):
         out.append(dict(metric="community_size",id=str(j),value=len(g),unit="count",reason=None))
+    for row in out:
+        value=row["value"];row["type"]="int64" if type(value) is int and -(2**63)<=value<2**63 else "exact_integer" if type(value) is int else "float64"
+        row["convention"]=p.get("convention",r["method"])
+        if row["metric"]=="distance":
+            row["unit"]=p.get("distance_unit",row["unit"]);row["type"]=p.get("distance_type",row["type"]) if type(value) is not int or -(2**63)<=value<2**63 else "exact_integer"
     return out
 
 def export_metrics(result,directory):
@@ -30,7 +35,7 @@ def export_metrics(result,directory):
     from .wire import encode_result
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
     r=result.to_dict() if hasattr(result,"to_dict") else result
-    rows=metric_rows(r);fields=["metric","id","value","unit","reason"]
+    rows=metric_rows(r);fields=["metric","id","value","unit","reason","type","convention"]
     buf=io.StringIO(newline="");writer=csv.DictWriter(buf,fieldnames=fields);writer.writeheader()
     for row in rows:writer.writerow(row)
     atomic(directory/"metrics.csv",buf.getvalue().encode("utf-8"),False)

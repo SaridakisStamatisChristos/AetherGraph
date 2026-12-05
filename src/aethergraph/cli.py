@@ -88,9 +88,10 @@ def main(argv=None):
             result=encode_result(result)
             if a.out:write_json(a.out,result,False)
             emit(result)
+            if result["status"] in ("cancelled","budget_exhausted"):return 4
         elif a.command=="replay":
             from .wire import encode_result
-            emit(encode_result({"snapshots":replay(g,read(a.events),read(a.queries))}))
+            emit([encode_result(row) for row in replay(g,read(a.events),read(a.queries))])
         elif a.command in ("render","animate"):
             r=GraphResult.from_dict(read(a.run)) if a.run else None
             if r:g=project.graph(r.to_dict()["input_hash"])
@@ -113,6 +114,8 @@ def main(argv=None):
             if r:g=project.graph(r.to_dict()["input_hash"])
             write_exchange(g,a.out,r,build_scene(g,r,a.layout,theme=a.theme))
         return 0
+    except KeyboardInterrupt:
+        print("cancelled",file=sys.stderr);return 4
     except (GraphError,KeyError,FileNotFoundError,FileExistsError,TypeError) as e:
         print(str(e),file=sys.stderr);return 2
     except Exception as e:

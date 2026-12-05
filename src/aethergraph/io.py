@@ -188,8 +188,12 @@ class Project:
     def _record(self,result):
         d=result.to_dict(); m=self.manifest()
         if d["input_hash"] not in {r["hash"] for r in m["revisions"]}: raise GraphError("unknown result revision")
+        from .sdk import verify_result
+        check=verify_result(self.graph(d["input_hash"]),result)
+        if d.get("operation")!="completed" or (d.get("verification",{}).get("verified") is True and not check["verified"]):raise GraphError("result evidence rejected")
         run=digest(d); path=safe_path(self.root,"runs/"+run+".json")
         if not path.exists(): write_json(path,d,False)
+        elif digest(strict_json(read_bytes(path)))!=run:raise GraphError("corrupt existing run blob")
         if run not in m["runs"]: m["runs"].append(run); write_json(self.root/"project.json",m)
         return run
 
@@ -203,7 +207,7 @@ class Project:
             m=self.manifest()
             if job["graph_hash"] not in {r["hash"] for r in m["revisions"]}:raise GraphError("unknown operation revision")
             path=safe_path(self.root,"operations/"+jid+".json")
-            envelope={k:job[k] for k in ("id","status","method","graph_hash","run_id","progress","peak_rss_bytes") if k in job}
+            envelope={k:job[k] for k in ("id","status","method","graph_hash","run_id","progress","peak_rss_bytes","queued_at","started_at","finished_at","timeout_seconds") if k in job}
             if job["status"]!="completed":envelope["detail"]=job.get("detail")
             if path.exists():
                 if strict_json(read_bytes(path))!=envelope:raise GraphError("terminal operation conflict")

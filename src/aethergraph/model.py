@@ -155,6 +155,10 @@ def edit_graph(graph, operations, expected_hash):
     for op in operations:
         if not isinstance(op,dict):raise GraphError("invalid edit operation")
         kind=op.get("kind")
+        allowed={"add_node":{"kind","node"},"add_edge":{"kind","edge"},"remove_node":{"kind","node_id","cascade"},"remove_edge":{"kind","edge_id"},"set_edge_attribute":{"kind","edge_id","field","old","old_missing","new","remove_attribute"},"set_node_attribute":{"kind","node_id","field","old","old_missing","new","remove_attribute"}}
+        if not isinstance(kind,str) or kind not in allowed or set(op)-allowed[kind]:raise GraphError("unknown edit kind or field")
+        for flag in ("cascade","old_missing","remove_attribute"):
+            if flag in op and type(op[flag]) is not bool:raise GraphError("invalid edit flag")
         if kind in ("add_node","add_edge"):
             key="node" if kind=="add_node" else "edge"; table=nodes if key=="node" else edges
             item=op[key]; i=ident(item.get("id"))

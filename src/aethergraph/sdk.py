@@ -6,7 +6,7 @@ import platform
 import importlib.metadata
 import networkx as nx
 from .model import GraphSpec, canonical, digest, validate_graph, edit_graph
-from .errors import GraphError, Unsupported
+from .errors import GraphError, Unsupported, NumericError
 from .paths import paths
 from .structure import structure, forest, flow
 from .verification import flow_check, forest_check, path_check, signed_check, rank_check, partition_check
@@ -33,7 +33,7 @@ def compatible(graph, domain):
 METHOD_CONTRACTS={
     "traversal.bfs":("O(V+E)",["source"],"exact","bfs-vs-weight"),
     "traversal.dfs":("O(V+E)",["source"],"exact","shortest-paths"),
-    "shortest.dijkstra":("O((V+E) log V)",["source","field"],"exact or numerical","shortest-paths"),
+    "shortest.dijkstra":("O(E log E + V) lazy heap",["source","field"],"exact or numerical","shortest-paths"),
     "shortest.bellman_ford":("O(VE)",["source","field"],"exact or numerical","signed-path"),
     "structure.components":("O(V+E) provider; bounded reference",[],"structural","scc"),
     "spanning.kruskal":("O(E log E)",["field"],"exact or numerical","forest"),
@@ -90,7 +90,9 @@ def verify_result(graph,result):
         elif m=="metrics.descriptive":
             ok=descriptive_check(graph,p,o)
             if ok is None:return {"verified":False,"reason":"independent wedge oracle work budget"}
-        elif m=="metrics.pagerank":ok=rank_check(graph,p,o)
+        elif m=="metrics.pagerank":
+            if not p["converged"]:return {"verified":False,"reason":"PageRank did not converge within requested tolerance"}
+            ok=rank_check(graph,p,o)
         elif m.startswith("community."):ok=partition_check(graph,p,o)
         else: return {"verified":False,"reason":"independent witness not implemented for method"}
         if ok and m in ("traversal.bfs","traversal.dfs"):
@@ -121,11 +123,13 @@ def run_algorithm(graph,request):
     except TypeError as e: raise GraphError("invalid method options") from e
     r=dict(schema="aether.graph.result/v1",method=m,method_version="1",provider="aethergraph/networkx",provider_version=nx.__version__,input_hash=graph.hash,view_hash=graph.hash,options=o,options_hash=digest(o),operation="completed",scientific_status="provider_result_only",data=p,duration_seconds=time.perf_counter()-start)
     check=verify_result(graph,GraphResult.from_dict(r))
+    if not check["verified"] and check["reason"] in ("witness rejected","malformed witness"):raise NumericError("scientific witness rejected: "+m)
     if check["verified"]:
         float_domain=any(s["type"]=="float64" for s in graph.to_dict()["attribute_schema"].values())
         r["scientific_status"]="numeric_residual_checked" if float_domain or m.startswith("metrics.") else "exact_witness_checked"
     if m.startswith("community."): r["scientific_status"]="heuristic" if p["modularity"] is not None else "undefined"
     if m=="metrics.pagerank": r["scientific_status"]="numeric_residual_checked" if check["verified"] and p["values"] else "undefined" if not p["values"] else "provider_result_only"
+    if m=="metrics.pagerank" and not p["converged"]:r["scientific_status"]="approximate"
     r["verification"]=check
     r["environment"]={"python":sys.version.split()[0],"platform":platform.platform(),"dependencies":{name:importlib.metadata.version(name) for name in ("networkx","numpy","scipy")}}
     r["warnings"]=[]

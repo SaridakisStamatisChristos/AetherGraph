@@ -37,7 +37,7 @@ def descriptive(graph,field=None):
             mu=sum(u for u,v in oriented)/len(oriented)
             denom=sum((u-mu)**2 for u,v in oriented)
             if denom: assort=sum((u-mu)*(v-mu) for u,v in oriented)/denom
-        result.update(clustering=c,average_clustering=sum(c.values())/n if n else None,transitivity=nx.transitivity(g) if triples else None,assortativity=assort,assortativity_reason="constant degree or empty" if assort is None else None)
+        result.update(clustering=c,average_clustering=sum(c.values())/n if n else None,average_clustering_reason=None if n else "empty graph",transitivity=nx.transitivity(g) if triples else None,transitivity_reason=None if triples else "no connected triples",assortativity=assort,assortativity_reason="constant degree or empty" if assort is None else None)
     return result
 
 def centrality(graph):

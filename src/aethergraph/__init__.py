@@ -7,4 +7,5 @@ from .publication import metric_rows,export_metrics,plot_metrics
 from .render import build_scene,render_scene
 from .exchange import write_exchange,read_exchange
 from .projection import project_simple
+from .comparison import semantic_diff,compare_results
 __version__="0.1.0"
