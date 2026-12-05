@@ -21,6 +21,33 @@ def _worker(conn,graph,method,options,out,cancel,progress):
         if method=="@experiment":
             from .experiments import run_experiment
             r=run_experiment(g,options,progress=advance,cancelled=cancel.is_set)
+        elif method=="@animation":
+            from .render import animate,video
+            from .sdk import GraphResult
+            import shutil,zipfile
+            directory=Path(options["directory"]);r0=GraphResult.from_dict(options["result"])
+            frames=options["frames"];advance(0,frames)
+            def frame_progress(done,total):advance(done,total)
+            manifest=animate(g,r0,directory,frames,options["fps"],keyframes=options.get("keyframes"),cancelled=cancel.is_set,progress=frame_progress,**options.get("scene",{}))
+            if not manifest["complete"]:conn.send(("cancelled",None));return
+            video_status="not_requested"
+            if options.get("video"):
+                if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+                    video(directory,directory/"trace.mp4");video_status="complete"
+                else:video_status="ffmpeg_unavailable"
+            if cancel.is_set():conn.send(("cancelled",None));return
+            archive=directory.with_suffix(".zip");partial=archive.with_suffix(".partial")
+            try:
+                with zipfile.ZipFile(partial,"x",compression=zipfile.ZIP_DEFLATED) as z:
+                    for p in sorted(directory.iterdir()):
+                        if p.is_file():z.write(p,p.name)
+                partial.replace(archive)
+            finally:
+                partial.unlink(missing_ok=True)
+            h=hashlib.sha256()
+            with archive.open("rb") as file:
+                for block in iter(lambda:file.read(1024*1024),b""):h.update(block)
+            r={"artifact_id":directory.name,"sha256":h.hexdigest(),"frames":len(manifest["frames"]),"fps":manifest["fps"],"video":video_status}
         elif method=="@replay":
             from .experiments import replay
             r=replay(g,options["events"],options["queries"],progress=advance,cancelled=cancel.is_set)

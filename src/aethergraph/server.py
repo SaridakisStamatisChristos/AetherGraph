@@ -73,6 +73,25 @@ def create_app(workspace,port=8774):
         if row.get("status") in ("queued","running"):
             row.update(status="failed",detail={"reason":"server restarted before job completed"});write_json(path,row)
         saved[row["id"]]=row
+    def file_hash(path):
+        h=hashlib.sha256()
+        with path.open("rb") as file:
+            for block in iter(lambda:file.read(1024*1024),b""):h.update(block)
+        return h.hexdigest()
+    def register_artifact(aid,path,expected=None):
+        h=file_hash(path)
+        if expected is not None and h!=expected:raise GraphError("artifact hash mismatch")
+        write_json(safe_path(artroot,aid+".json"),{"file":path.name,"sha256":h})
+        artifacts[aid]=(path,h)
+        return h
+    for entry in artroot.glob("*.json"):
+        if entry.is_symlink() or not re.fullmatch(r"[a-f0-9]{32}",entry.stem):continue
+        try:
+            meta=strict_json(read_bytes(entry));name=meta["file"]
+            if not re.fullmatch(re.escape(entry.stem)+r"\.(svg|png|graph|zip)",name):continue
+            path=safe_path(artroot,name)
+            if path.is_file():artifacts[entry.stem]=(path,meta["sha256"])
+        except (ValueError,OSError,KeyError,TypeError):continue
     def project(i):
         if not isinstance(i,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",i):raise GraphError("invalid project ID")
         p=Project(safe_path(root,i))
@@ -81,17 +100,22 @@ def create_app(workspace,port=8774):
     def persist(j):
         r=jobs.get(j);i,method=owners[j]
         r["project"]=i;r["method"]=method
-        if r["status"]=="completed" and method not in ("@experiment","@replay"):
+        if r["status"]=="completed" and not method.startswith("@"):
             if "run_id" not in jobs.records[j]:
                 rid=project(i).record(GraphResult.from_dict(r["detail"]));jobs.records[j]["run_id"]=rid
             r["run_id"]=jobs.records[j]["run_id"]
+        if r["status"]=="completed" and method=="@animation":
+            detail=r["detail"];aid=detail["artifact_id"];path=safe_path(artroot,aid+".zip")
+            if aid not in artifacts:
+                register_artifact(aid,path,detail["sha256"])
+            r["detail"]=dict(detail,url="/api/v1/artifacts/"+aid)
         # Persist only state transitions, not every poll.
         if saved.get(j)!=r:
             saved[j]=r;write_json(safe_path(jobroot,j+".json"),r)
         return r
     def public_job(r):
         out=dict(r)
-        if r.get("status")=="completed" and r.get("method") not in ("@experiment","@replay"):
+        if r.get("status")=="completed" and not r.get("method","").startswith("@"):
             out["detail"]=GraphResult.from_dict(r["detail"]).to_wire()
         elif r.get("status")=="completed":
             from .wire import encode_result
@@ -223,20 +247,36 @@ def create_app(workspace,port=8774):
         s=build_scene(g,r,**opts)
         if body.get("save") is True:set_scene_preferences(p,g.hash,opts)
         return wire(s)
+    @app.post("/api/v1/projects/{i}/timeline")
+    def timeline(i:str,body:dict):
+        from .timeline import presentation_tracks,frame_scene
+        p=project(i);r=result_data(p,body["run_id"]);g=p.graph(r.to_dict()["input_hash"])
+        frames=body.get("frames",60);frame=body.get("frame",0)
+        if type(frames) is not int or type(frame) is not int or not 1<=frames<=300 or not 0<=frame<frames:raise GraphError("invalid timeline frame")
+        scene=build_scene(g,r,**body.get("scene",{}));tracks=presentation_tracks(body.get("keyframes",[]),frames,[n["id"] for n in scene["nodes"]])
+        return wire(frame_scene(scene,tracks,frame))
+    @app.post("/api/v1/projects/{i}/animation")
+    def animation(i:str,body:dict):
+        p=project(i);r=result_data(p,body["run_id"]);g=p.graph(r.to_dict()["input_hash"]);aid=uuid.uuid4().hex
+        frames=body.get("frames",60);fps=body.get("fps",30);scene=body.get("scene",{})
+        if type(frames) is not int or type(fps) is not int or not 1<=frames<=300 or not 1<=fps<=60:raise GraphError("invalid animation budget")
+        # Output path is server-issued, never accepted from the browser.
+        options={"result":r.to_dict(),"directory":str(safe_path(artroot,aid)),"frames":frames,"fps":fps,"keyframes":body.get("keyframes",[]),"scene":scene,"video":body.get("video") is True}
+        return submit(i,{"revision":g.hash,"options":options,"timeout":600},"@animation")
     @app.post("/api/v1/projects/{i}/exports")
     def exports(i:str,body:dict):
         p=project(i);g=p.graph(body.get("revision"));r=result_data(p,body["run_id"]) if body.get("run_id") else None
         fmt=body.get("format","svg")
         if fmt not in ("svg","png","json"):raise GraphError("unsupported export")
-        aid=uuid.uuid4().hex;path=safe_path(artroot,aid+"."+fmt)
+        aid=uuid.uuid4().hex;path=safe_path(artroot,aid+"."+("graph" if fmt=="json" else fmt))
         if fmt=="json":write_json(path,g.to_dict(),False)
         else:render_scene(build_scene(g,r,**body.get("options",{})),path,fmt)
-        artifacts[aid]=(path,hashlib.sha256(read_bytes(path)).hexdigest())
+        register_artifact(aid,path)
         return {"id":aid,"sha256":artifacts[aid][1],"url":"/api/v1/artifacts/"+aid}
     @app.get("/api/v1/artifacts/{i}")
     def artifact(i:str):
         if i not in artifacts:raise HTTPException(404)
         p,h=artifacts[i]
-        if hashlib.sha256(read_bytes(p)).hexdigest()!=h:raise GraphError("artifact hash mismatch")
+        if file_hash(p)!=h:raise GraphError("artifact hash mismatch")
         return FileResponse(p,filename="aethergraph"+p.suffix)
     return app

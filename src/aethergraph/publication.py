@@ -67,6 +67,8 @@ def plot_metrics(result,metric,path,theme="paper",width=1280,height=720):
             ax.set_xticks(range(len(rows)),[row["id"] for row in rows],rotation=60 if len(rows)>6 else 0)
             ax.set_ylabel(rows[0]["unit"]);ax.set_title("AetherGraph | "+metric)
             ax.tick_params(colors=c["foreground"]);ax.title.set_color(c["foreground"]);ax.yaxis.label.set_color(c["foreground"])
-            fig.tight_layout();buf=io.BytesIO();fig.savefig(buf,format=fmt,dpi=100);atomic(path,buf.getvalue())
+            fig.tight_layout();buf=io.BytesIO();fig.savefig(buf,format=fmt,dpi=100)
+            from .render import clean_svg
+            raw=buf.getvalue();atomic(path,clean_svg(raw) if fmt=="svg" else raw)
         finally:plt.close(fig)
     return path

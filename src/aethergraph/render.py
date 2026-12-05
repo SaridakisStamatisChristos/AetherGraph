@@ -11,6 +11,19 @@ from .io import write_json
 from .errors import GraphError
 import networkx as nx
 
+def clean_svg(raw):
+    """Remove external DTD and reject executable or remote resource references."""
+    import re
+    from defusedxml.ElementTree import fromstring
+    raw=re.sub(br'<!DOCTYPE[^>]*>',b'',raw,flags=re.DOTALL)
+    root=fromstring(raw)
+    for node in root.iter():
+        if node.tag.rsplit("}",1)[-1].lower()=="script":raise GraphError("executable SVG")
+        for key,value in node.attrib.items():
+            name=key.rsplit("}",1)[-1].lower()
+            if name.startswith("on") or (name=="href" and not value.startswith(("#","data:image/"))):raise GraphError("unsafe SVG reference")
+    return raw
+
 THEMES={
     "paper":dict(background="#faf7ef",foreground="#243447",node="#327b8b",edge="#8b9ca4",highlight="#bd632f"),
     "dark":dict(background="#182532",foreground="#ecf1f3",node="#47b8c5",edge="#8295a3",highlight="#ffbf69"),
@@ -116,11 +129,11 @@ def render_scene(scene,path,format=None):
             fig.text(.06,.04,"Graph revision "+scene["graph_hash"][:16]+" · "+scene.get("legend","highlight: selected result"),fontsize=8,color=c["foreground"])
             path.parent.mkdir(parents=True,exist_ok=True)
             buffer=BytesIO();fig.savefig(buffer,format=fmt,dpi=dpi,facecolor=c["background"],metadata={"Creator":"AetherGraph"})
-            atomic(path,buffer.getvalue())
+            raw=buffer.getvalue();atomic(path,clean_svg(raw) if fmt=="svg" else raw)
         finally:plt.close(fig)
     return path
 
-def animate(graph,result,directory,frames=60,fps=30,keyframes=None,cancelled=None,**scene_opts):
+def animate(graph,result,directory,frames=60,fps=30,keyframes=None,cancelled=None,progress=None,**scene_opts):
     if type(frames) is not int or not 1<=frames<=300 or type(fps) is not int or not 1<=fps<=60:raise GraphError("frame budget")
     directory=Path(directory);directory.mkdir(parents=True,exist_ok=False)
     r=result.to_dict(); trace=r["data"].get("trace",[]); manifest=dict(schema="aether.graph.frames/v1",graph_hash=graph.hash,frames=[],fps=fps,complete=False,mode="recorded_trace" if trace else "result_reveal")
@@ -137,6 +150,7 @@ def animate(graph,result,directory,frames=60,fps=30,keyframes=None,cancelled=Non
             p=render_scene(current,directory/f"frame-{i:06d}.png")
             manifest["frames"].append(dict(index=i,time_numerator=i,time_denominator=fps,event_count=end,file=p.name,sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
             write_json(directory/"manifest.json",manifest)
+            if progress is not None:progress(i+1,frames)
         manifest["complete"]=True
     finally:write_json(directory/"manifest.json",manifest)
     return manifest
