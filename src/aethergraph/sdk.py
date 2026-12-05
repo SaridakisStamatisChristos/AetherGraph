@@ -7,6 +7,7 @@ from .errors import GraphError, Unsupported
 from .paths import paths
 from .structure import structure, forest, flow
 from .verification import flow_check, forest_check, path_check
+from .metrics import descriptive, centrality, pagerank, communities
 
 METHODS={
     "traversal.bfs":("all",{"source","target","trace_limit"}),
@@ -16,9 +17,14 @@ METHODS={
     "structure.components":("all",set()),
     "spanning.kruskal":("undirected_simple",{"field"}),
     "flow.maximum":("directed_simple",{"source","sink","field"}),
+    "metrics.descriptive":("all",{"field"}),
+    "metrics.centrality":("simple",set()),
+    "metrics.pagerank":("all",{"field","alpha","tolerance","max_iter"}),
+    "community.louvain":("undirected_simple",{"field","gamma","seed"}),
+    "community.greedy":("undirected_simple",{"field","gamma","seed"}),
 }
 def compatible(graph, domain):
-    return domain=="all" or (domain=="directed" and graph.directed) or graph.kind==domain
+    return domain=="all" or (domain=="directed" and graph.directed) or (domain=="simple" and not graph.multi) or graph.kind==domain
 
 def list_methods(graph=None):
     return [dict(id=k,domain=d,options=sorted(o),applicable=graph is None or compatible(graph,d),version="1") for k,(d,o) in METHODS.items()]
@@ -61,6 +67,10 @@ def run_algorithm(graph,request):
         elif m=="structure.components": p=structure(graph)
         elif m=="spanning.kruskal": p=forest(graph,**o)
         elif m=="flow.maximum": p=flow(graph,**o)
+        elif m=="metrics.descriptive": p=descriptive(graph,**o)
+        elif m=="metrics.centrality": p=centrality(graph)
+        elif m=="metrics.pagerank": p=pagerank(graph,**o)
+        elif m.startswith("community."): p=communities(graph,method=m.split(".")[1],**o)
         else: raise Unsupported(m)
     except TypeError as e: raise GraphError("invalid method options") from e
     r=dict(schema="aether.graph.result/v1",method=m,method_version="1",provider="aethergraph/networkx",provider_version=nx.__version__,input_hash=graph.hash,view_hash=graph.hash,options=o,options_hash=digest(o),operation="completed",scientific_status="provider_result_only",data=p,duration_seconds=time.perf_counter()-start)
@@ -68,5 +78,7 @@ def run_algorithm(graph,request):
     if check["verified"]:
         float_domain=any(s["type"]=="float64" for s in graph.to_dict()["attribute_schema"].values())
         r["scientific_status"]="numeric_residual_checked" if float_domain else "exact_witness_checked"
+    if m.startswith("community."): r["scientific_status"]="heuristic" if p["modularity"] is not None else "undefined"
+    if m=="metrics.pagerank" and not p["converged"]: r["scientific_status"]="provider_result_only"
     r["verification"]=check
     return GraphResult.from_dict(r)
