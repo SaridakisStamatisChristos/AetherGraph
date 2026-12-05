@@ -18,6 +18,7 @@ import psutil
 from aethergraph import GraphSpec,MethodRequest,run_algorithm,verify_result
 from aethergraph.providers import network
 from aethergraph.model import numeric
+from aethergraph.io import load_graph,write_json
 from aethergraph.render import build_scene,render_scene
 
 def graph(family,n,seed):
@@ -80,7 +81,9 @@ def main():
             m=row["measurements"]
             def assert_direct(x):
                 if x!=expected:raise RuntimeError("direct NetworkX mismatch")
-            m["import"]=timed(lambda:GraphSpec(d),lambda x:None if x.hash==g.hash else (_ for _ in ()).throw(RuntimeError("hash mismatch")))
+            write_json(tmp/"graph.json",d)
+            m["normalize"]=timed(lambda:GraphSpec(d),lambda x:None if x.hash==g.hash else (_ for _ in ()).throw(RuntimeError("hash mismatch")))
+            m["import"]=timed(lambda:load_graph(tmp/"graph.json","json",{}),lambda x:None if x.hash==g.hash else (_ for _ in ()).throw(RuntimeError("hash mismatch")))
             m["adapter"]=timed(lambda:network(g,numeric(g,"w","cost")))
             m["networkx_dijkstra_kernel"]=timed(lambda:nx.single_source_dijkstra_path_length(provider,source,weight="value"),assert_direct)
             m["networkx_dijkstra_with_adapter"]=timed(lambda:nx.single_source_dijkstra_path_length(network(g,numeric(g,"w","cost")),source,weight="value"),assert_direct)
