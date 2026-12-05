@@ -1,0 +1,2 @@
+# AetherGraph engineering contract
+Read docs/Master-Implementation-Handoff.md in full. A1–F5 initial release; G1–L5 preserved, not enabled. Exact integer arithmetic, stable edge identities, explicit domain predicates, immutable revisions, independent witnesses, no ADES reimplementation. No runtime network, no unsafe XML or arbitrary execution. Use scoped tests before integrated Windows/Ubuntu qualification. Never infer gate completion from file presence or merge/tag without explicit authority. Record failures and evidence on exact revisions.

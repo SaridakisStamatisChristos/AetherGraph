@@ -1,0 +1,3 @@
+# Initial campaign ledger
+Status: development, not release-qualified. The complete A–L handoff remains normative.
+A1, A2, A5 and B1–B5: initial production graph kernel, traversal/path, structure, forest and flow implementation; independent witnesses for finite/nonnegative paths, forest and flow. Tests authored, execution pending. A3–A4, C–F remain open at this checkpoint. Negative-cycle outcomes require independent verification; DFS and structure are provider-result-only. Exact result wire encoding, budgets, schemas, import/revision persistence and comprehensive acceptance cases remain open. No benchmark or cross-platform qualification claim. ADES not implemented or modified.
