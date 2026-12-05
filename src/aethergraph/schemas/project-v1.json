@@ -90,6 +90,48 @@
         "type": "string",
         "pattern": "^[0-9a-f]{32}$"
       }
+    },
+    "analyses": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "timelines": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "frames",
+          "fps",
+          "keyframes",
+          "scene"
+        ],
+        "properties": {
+          "frames": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300
+          },
+          "fps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "keyframes": {
+            "type": "array"
+          },
+          "scene": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false

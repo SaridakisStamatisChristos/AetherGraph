@@ -85,13 +85,16 @@ def main(argv=None):
         elif a.command=="experiment":
             from .wire import encode_result
             result=run_experiment(g,read(a.spec),checkpoint=(lambda r:write_json(a.checkpoint,r)) if a.checkpoint else None,resume=read(a.resume) if a.resume else None)
+            project.record_analysis("experiment",g.hash,read(a.spec),result)
             result=encode_result(result)
             if a.out:write_json(a.out,result,False)
             emit(result)
             if result["status"] in ("cancelled","budget_exhausted"):return 4
         elif a.command=="replay":
             from .wire import encode_result
-            emit([encode_result(row) for row in replay(g,read(a.events),read(a.queries))])
+            spec={"events":read(a.events),"queries":read(a.queries)};rows=replay(g,spec["events"],spec["queries"])
+            project.record_analysis("replay",g.hash,spec,rows)
+            emit([encode_result(row) for row in rows])
         elif a.command in ("render","animate"):
             r=GraphResult.from_dict(read(a.run)) if a.run else None
             if r:g=project.graph(r.to_dict()["input_hash"])

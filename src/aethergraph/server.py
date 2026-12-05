@@ -111,6 +111,15 @@ def create_app(workspace,port=8774):
                     jobs.records[j].update(status="failed",detail={"reason":"result persistence failed: "+str(e)})
                     r.update(jobs.records[j])
             if "run_id" in jobs.records[j]:r["run_id"]=jobs.records[j]["run_id"]
+        if r["status"]=="completed" and method in ("@experiment","@replay"):
+            if "analysis_id" not in jobs.records[j]:
+                try:
+                    aid=project(i).record_analysis(method[1:],r["graph_hash"],r["analysis_spec"],r["detail"])
+                    jobs.records[j]["analysis_id"]=aid
+                except (ValueError,OSError,KeyError) as e:
+                    jobs.records[j].update(status="failed",detail={"reason":"analysis persistence failed: "+str(e)})
+                    r.update(jobs.records[j])
+            if "analysis_id" in jobs.records[j]:r["analysis_id"]=jobs.records[j]["analysis_id"]
         if r["status"]=="completed" and method=="@animation":
             detail=r["detail"];aid=detail["artifact_id"];path=safe_path(artroot,aid+".zip")
             try:
@@ -251,6 +260,10 @@ def create_app(workspace,port=8774):
         return GraphResult.from_dict(d)
     @app.get("/api/v1/projects/{i}/results/{r}")
     def result(i:str,r:str):return result_data(project(i),r).to_wire()
+    @app.get("/api/v1/projects/{i}/analyses/{aid}")
+    def analysis(i:str,aid:str):
+        from .wire import encode_result
+        return encode_result(project(i).analysis(aid))
     @app.post("/api/v1/projects/{i}/scene")
     def scene(i:str,body:dict):
         p=project(i);g=p.graph(body.get("revision"));r=result_data(p,body["run_id"]) if body.get("run_id") else None
@@ -266,6 +279,8 @@ def create_app(workspace,port=8774):
         frames=body.get("frames",60);frame=body.get("frame",0)
         if type(frames) is not int or type(frame) is not int or not 1<=frames<=300 or not 0<=frame<frames:raise GraphError("invalid timeline frame")
         scene=build_scene(g,r,**body.get("scene",{}));tracks=presentation_tracks(body.get("keyframes",[]),frames,[n["id"] for n in scene["nodes"]])
+        if body.get("save") is True:
+            p.save_timeline(body["run_id"],{"frames":frames,"fps":body.get("fps",30),"keyframes":body.get("keyframes",[]),"scene":body.get("scene",{})})
         return wire(frame_scene(scene,tracks,frame))
     @app.post("/api/v1/projects/{i}/animation")
     def animation(i:str,body:dict):

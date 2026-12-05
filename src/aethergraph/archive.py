@@ -29,12 +29,24 @@ def validate_project(project):
         sid=source["source_hash"]
         if not re.fullmatch(r"[a-f0-9]{64}",sid) or source["graph_hash"] not in previous:raise GraphError("invalid source reference")
         if digest(strict_json(read_bytes(safe_path(p.root,"sources/"+sid+".json"))))!=sid:raise GraphError("corrupt source record")
+    analyses=m.get("analyses",[])
+    if len(set(analyses))!=len(analyses):raise GraphError("duplicate analysis")
+    for aid in analyses:
+        if not re.fullmatch(r"[a-f0-9]{64}",aid):raise GraphError("invalid analysis ID")
+        data=p.analysis(aid)
+        if data.get("schema")!="aether.graph.analysis/v1" or data.get("kind") not in ("experiment","replay"):raise GraphError("invalid analysis schema")
+    from .timeline import presentation_tracks
+    for rid,definition in m.get("timelines",{}).items():
+        if rid not in runs:raise GraphError("unknown timeline run")
+        r=strict_json(read_bytes(safe_path(p.root,"runs/"+rid+".json")));g=p.graph(r["input_hash"])
+        if type(definition["frames"]) is not int or not 1<=definition["frames"]<=300 or type(definition["fps"]) is not int or not 1<=definition["fps"]<=60:raise GraphError("invalid timeline schedule")
+        presentation_tracks(definition["keyframes"],definition["frames"],[n["id"] for n in g.to_dict()["nodes"]])
     ops=m.get("operations",[])
     if len(set(ops))!=len(ops):raise GraphError("duplicate operation")
     for jid in ops:
         if not re.fullmatch(r"[a-f0-9]{32}",jid):raise GraphError("invalid operation ID")
         job=strict_json(read_bytes(safe_path(p.root,"operations/"+jid+".json")))
-        if job.get("id")!=jid or job.get("graph_hash") not in previous or job.get("status") not in ("completed","failed","cancelled","timeout") or ("run_id" in job and job["run_id"] not in runs):raise GraphError("invalid operation record")
+        if job.get("id")!=jid or job.get("graph_hash") not in previous or job.get("status") not in ("completed","failed","cancelled","timeout") or ("run_id" in job and job["run_id"] not in runs) or ("analysis_id" in job and job["analysis_id"] not in analyses):raise GraphError("invalid operation record")
     return {"valid":True,"hash":m["active"],"revisions":len(hashes),"runs":len(runs),"schema":m["schema"]}
 
 def migrate_copy(project,destination,target="aether.graph.project/v1"):
@@ -48,7 +60,7 @@ def write_archive(project,path):
     if path.exists():raise FileExistsError(path)
     with p._lock():
         validate_project(p);entries=[("project.json",safe_path(p.root,"project.json"))]
-        for folder in ("graphs","runs","sources","operations"):
+        for folder in ("graphs","runs","sources","operations","analyses"):
             root=safe_path(p.root,folder)
             if root.exists():
                 for f in root.iterdir():entries.append((folder+"/"+f.name,safe_path(p.root,folder+"/"+f.name)))
@@ -72,7 +84,7 @@ def restore_archive(path,destination):
             for info in z.infolist():
                 name=info.filename;total+=info.file_size
                 if total>MAX_ARCHIVE or info.file_size>32*1024*1024 or info.flag_bits&1 or stat.S_ISLNK(info.external_attr>>16):raise GraphError("unsafe archive entry")
-                if name!="project.json" and not re.fullmatch(r"(?:(?:graphs|runs|sources)/[a-f0-9]{64}|operations/[a-f0-9]{32})\.json",name):raise GraphError("unsafe archive path")
+                if name!="project.json" and not re.fullmatch(r"(?:(?:graphs|runs|sources|analyses)/[a-f0-9]{64}|operations/[a-f0-9]{32})\.json",name):raise GraphError("unsafe archive path")
                 if name.casefold() in seen:raise GraphError("duplicate archive path")
                 seen.add(name.casefold())
                 with z.open(info) as file:raw=file.read(32*1024*1024+1)

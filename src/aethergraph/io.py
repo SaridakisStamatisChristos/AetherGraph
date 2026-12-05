@@ -197,6 +197,36 @@ class Project:
         if run not in m["runs"]: m["runs"].append(run); write_json(self.root/"project.json",m)
         return run
 
+    def record_analysis(self,kind,revision,spec,result):
+        if kind not in ("experiment","replay"):raise GraphError("unsupported analysis kind")
+        with self._lock():
+            self.graph(revision);m=self.manifest()
+            record={"schema":"aether.graph.analysis/v1","kind":kind,"graph_hash":revision,"spec":spec,"result":result}
+            ident=digest(record);path=safe_path(self.root,"analyses/"+ident+".json")
+            if not path.exists():write_json(path,record,False)
+            elif digest(strict_json(read_bytes(path)))!=ident:raise GraphError("corrupt analysis")
+            items=m.setdefault("analyses",[])
+            if ident not in items:items.append(ident);write_json(safe_path(self.root,"project.json"),m)
+            return ident
+    def analysis(self,ident):
+        if ident not in self.manifest().get("analyses",[]):raise GraphError("unknown analysis")
+        data=strict_json(read_bytes(safe_path(self.root,"analyses/"+ident+".json")))
+        if digest(data)!=ident:raise GraphError("analysis hash mismatch")
+        self.graph(data["graph_hash"])
+        return data
+    def save_timeline(self,run_id,definition):
+        with self._lock():
+            m=self.manifest()
+            if run_id not in m["runs"]:raise GraphError("unknown timeline run")
+            r=strict_json(read_bytes(safe_path(self.root,"runs/"+run_id+".json")))
+            if digest(r)!=run_id:raise GraphError("corrupt timeline run")
+            from .timeline import presentation_tracks
+            g=self.graph(r["input_hash"]);frames=definition["frames"];fps=definition["fps"]
+            if type(frames) is not int or type(fps) is not int or not 1<=frames<=300 or not 1<=fps<=60:raise GraphError("invalid timeline schedule")
+            presentation_tracks(definition["keyframes"],frames,[n["id"] for n in g.to_dict()["nodes"]])
+            m.setdefault("timelines",{})[run_id]=definition
+            write_json(safe_path(self.root,"project.json"),m)
+
     def record_operation(self,job):
         """Append a terminal job envelope separately from scientific run files."""
         if job.get("status") not in ("completed","failed","cancelled","timeout"):raise GraphError("terminal operation required")
@@ -207,7 +237,7 @@ class Project:
             m=self.manifest()
             if job["graph_hash"] not in {r["hash"] for r in m["revisions"]}:raise GraphError("unknown operation revision")
             path=safe_path(self.root,"operations/"+jid+".json")
-            envelope={k:job[k] for k in ("id","status","method","graph_hash","run_id","progress","peak_rss_bytes","queued_at","started_at","finished_at","timeout_seconds") if k in job}
+            envelope={k:job[k] for k in ("id","status","method","graph_hash","run_id","analysis_id","progress","peak_rss_bytes","queued_at","started_at","finished_at","timeout_seconds") if k in job}
             if job["status"]!="completed":envelope["detail"]=job.get("detail")
             if path.exists():
                 if strict_json(read_bytes(path))!=envelope:raise GraphError("terminal operation conflict")
@@ -292,7 +322,7 @@ def backup_project(project,destination):
     with project._lock():
         m=project.manifest()
         destination.mkdir(parents=True,exist_ok=False)
-        for folder in ("graphs","runs","sources","operations"):
+        for folder in ("graphs","runs","sources","operations","analyses"):
             src=safe_path(project.root,folder)
             if not src.exists():continue
             for p in src.iterdir():

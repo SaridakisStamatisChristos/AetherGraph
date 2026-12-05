@@ -81,6 +81,7 @@ class Jobs:
         doc=graph.to_dict()
         if len(canonical({"graph":doc,"options":options}).encode("utf-8"))>MAX_OUTPUT:raise GraphError("worker input budget exceeded")
         i=uuid.uuid4().hex;self.records[i]={"id":i,"status":"queued","graph_hash":graph.hash,"queued_at":now(),"timeout_seconds":timeout,"progress":{"done":0,"total":None}}
+        if method in ("@experiment","@replay"):self.records[i]["analysis_spec"]=strict_json(canonical(options))
         self.pending.append((i,doc,method,options,timeout));self.poll();return i
     def _stop(self,status,detail=None):
         i,p,conn,start,timeout,tmp,cancel,progress=self.active
