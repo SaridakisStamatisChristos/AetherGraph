@@ -14,7 +14,7 @@ AetherGraph uses an immutable canonical graph model, exact integer-aware JSON, i
 
 ![Computed parallel-edge example](docs/gallery/parallel.svg)
 
-These are actual SVG exports from the pinned-dependency CI run [47502687586](https://github.com/SaridakisStamatisChristos/AetherGraph/actions/runs/47502687586), not mockups. Layout coordinates are abstract, not physical measurements. Scientific values and provenance remain in the result files; display approximations do not replace exact values.
+These are actual SVG exports from the pinned-dependency CI run [47503249260](https://github.com/SaridakisStamatisChristos/AetherGraph/actions/runs/47503249260), not mockups. Layout coordinates are abstract, not physical measurements. Scientific values and provenance remain in the result files; display approximations do not replace exact values.
 
 ## Install and start
 
