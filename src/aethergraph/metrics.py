@@ -10,7 +10,15 @@ def descriptive(graph,field=None):
     g=network(graph); n=len(g); m=g.number_of_edges()
     result=dict(nodes=n,edges=m,degree=dict(g.degree()),density=None if graph.multi or n<2 else (1 if graph.directed else 2)*m/(n*(n-1)))
     result["density_reason"]="multigraph or fewer than two nodes" if result["density"] is None else None
-    if graph.directed: result.update(in_degree=dict(g.in_degree()),out_degree=dict(g.out_degree()))
+    if graph.directed:
+        result.update(in_degree=dict(g.in_degree()),out_degree=dict(g.out_degree()))
+        result["component_sizes"]=sorted(map(len,nx.weakly_connected_components(g)),reverse=True)
+        if not graph.multi:
+            result["normalized_in_degree"]={v:(x/(n-1) if n>1 else 0) for v,x in g.in_degree()}
+            result["normalized_out_degree"]={v:(x/(n-1) if n>1 else 0) for v,x in g.out_degree()}
+    else:
+        result["component_sizes"]=sorted(map(len,nx.connected_components(g)),reverse=True)
+        if not graph.multi:result["normalized_degree"]={v:(x/(n-1) if n>1 else 0) for v,x in g.degree()}
     if field is not None:
         w=numeric(graph,field,"strength"); wg=network(graph,w)
         result["strength"]=dict(wg.degree(weight="value"))
@@ -60,7 +68,8 @@ def pagerank(graph,field=None,alpha=.85,tolerance=1e-10,max_iter=1000):
     for i in range(max_iter):
         nxt=step(r); delta=sum(abs(nxt[u]-r[u]) for u in ns); r=nxt; history.append(delta)
         if delta<=tolerance: break
-    residual=sum(abs(step(r)[u]-r[u]) for u in ns)
+    checked=step(r)
+    residual=sum(abs(checked[u]-r[u]) for u in ns)
     return dict(values=r,residual=residual,iterations=len(history),converged=residual<=tolerance,history=history)
 
 def modularity(graph,groups,field=None,gamma=1.0):

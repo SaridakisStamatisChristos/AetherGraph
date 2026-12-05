@@ -54,8 +54,8 @@ def main(argv=None):
         if a.command=="validate":emit({"valid":True,"hash":g.hash})
         elif a.command=="run":
             r=run_algorithm(g,MethodRequest(a.method,read(a.options) if a.options else {}))
-            if a.out:write_json(a.out,r.to_dict(),False)
-            project.record(r);emit(r.to_dict())
+            if a.out:write_json(a.out,r.to_wire(),False)
+            project.record(r);emit(r.to_wire())
         elif a.command=="verify":
             r=GraphResult.from_dict(read(a.result));g=project.graph(r.to_dict()["input_hash"]);check=verify_result(g,r);emit(check);return 0 if check["verified"] else 5
         elif a.command=="experiment":

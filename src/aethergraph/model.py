@@ -66,7 +66,7 @@ def typed(v, spec):
         if type(v) is not int or not -(2**63)<=v<2**63: raise GraphError("invalid int64")
         return str(v) if abs(v)>SAFE else v
     if t=="float64":
-        if type(v) not in (int,float) or not math.isfinite(v) or (type(v) is int and abs(v)>SAFE):
+        if type(v) not in (int,float) or (type(v) is int and abs(v)>SAFE) or not math.isfinite(v):
             raise GraphError("invalid float64")
         return float(v) if v else 0.0
     if t=="bool" and type(v) is bool: return v
@@ -113,17 +113,22 @@ def normalize(doc):
 @dataclass(frozen=True, slots=True, init=False)
 class GraphSpec:
     _json: str
+    _hash: str
+    _kind: str
     def __init__(self, doc):
-        object.__setattr__(self,"_json",canonical(normalize(doc)))
+        normalized=normalize(doc)
+        object.__setattr__(self,"_json",canonical(normalized))
+        object.__setattr__(self,"_kind",normalized["kind"])
+        semantic={k:v for k,v in normalized.items() if k not in ("metadata","provenance")}
+        object.__setattr__(self,"_hash",digest(semantic))
     @classmethod
     def from_dict(cls, doc): return cls(doc)
     def to_dict(self): return json.loads(self._json)
     @property
     def hash(self):
-        d=self.to_dict(); d.pop("provenance"); d.pop("metadata")
-        return digest(d)
+        return self._hash
     @property
-    def kind(self): return self.to_dict()["kind"]
+    def kind(self): return self._kind
     @property
     def directed(self): return self.kind.startswith("directed")
     @property
@@ -135,7 +140,9 @@ def validate_graph(graph):
 def edit_graph(graph, operations, expected_hash):
     if graph.hash!=expected_hash: raise Conflict("expected graph hash does not match")
     d=graph.to_dict(); nodes={n["id"]:n for n in d["nodes"]}; edges={e["id"]:e for e in d["edges"]}
+    if not isinstance(operations,list) or len(operations)>200000:raise GraphError("invalid edit transaction")
     for op in operations:
+        if not isinstance(op,dict):raise GraphError("invalid edit operation")
         kind=op.get("kind")
         if kind in ("add_node","add_edge"):
             key="node" if kind=="add_node" else "edge"; table=nodes if key=="node" else edges
@@ -153,8 +160,15 @@ def edit_graph(graph, operations, expected_hash):
             i=op[key+"_id"]; f=op["field"]
             if i not in table or f not in d["attribute_schema"]: raise GraphError("unknown attribute edit")
             a=dict(table[i].get("attributes",{}))
-            if "old" not in op or a.get(f)!=op["old"]: raise Conflict("old value mismatch")
-            a[f]=op["new"]; table[i]=dict(table[i],attributes=a)
+            if op.get("old_missing") is True:
+                if f in a or "old" in op:raise Conflict("missing-value precondition mismatch")
+            elif f not in a or "old" not in op or a[f]!=typed(op["old"],d["attribute_schema"][f]):
+                raise Conflict("old value mismatch")
+            if op.get("remove_attribute") is True:
+                if f not in a:raise Conflict("attribute absent")
+                del a[f]
+            else:a[f]=typed(op["new"],d["attribute_schema"][f])
+            table[i]=dict(table[i],attributes=a)
         else: raise GraphError("unknown edit kind")
     d["nodes"]=list(nodes.values()); d["edges"]=list(edges.values())
     return GraphSpec(d)

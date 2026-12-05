@@ -10,7 +10,7 @@ def write_exchange(graph,directory,result=None,scene=None):
     if result is not None:
         d=result.to_dict()
         if d["input_hash"]!=graph.hash:raise GraphError("result revision mismatch")
-        files["result.json"]=d
+        files["result.json"]=result.to_wire()
     if scene is not None:
         if scene["graph_hash"]!=graph.hash:raise GraphError("scene revision mismatch")
         files["scene.json"]=scene

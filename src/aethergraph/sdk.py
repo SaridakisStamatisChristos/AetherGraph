@@ -38,14 +38,20 @@ class MethodRequest:
 class GraphResult:
     _json: str
     def to_dict(self): return json.loads(self._json)
+    def to_wire(self):
+        from .wire import encode_result
+        return encode_result(self.to_dict())
     @classmethod
-    def from_dict(cls,d): return cls(canonical(d))
+    def from_dict(cls,d):
+        from .wire import decode_result
+        return cls(canonical(decode_result(d)))
 
 def verify_result(graph,result):
-    r=result.to_dict()
-    if r.get("input_hash")!=graph.hash or r.get("options_hash")!=digest(r.get("options")): return {"verified":False,"reason":"revision or options mismatch"}
-    m,p,o=r["method"],r["data"],r["options"]
     try:
+        r=result.to_dict()
+        if r.get("schema")!="aether.graph.result/v1" or r.get("operation")!="completed" or r.get("method_version")!="1" or r.get("input_hash")!=graph.hash or r.get("view_hash")!=graph.hash or r.get("options_hash")!=digest(r.get("options")):return {"verified":False,"reason":"revision, method version or options mismatch"}
+        m,p,o=r["method"],r["data"],r["options"]
+        if m not in METHODS or not compatible(graph,METHODS[m][0]) or set(o)-METHODS[m][1]:return {"verified":False,"reason":"unsupported method contract"}
         if m=="flow.maximum": ok=flow_check(graph,p,o["field"]) and p["source"]==o["source"] and p["sink"]==o["sink"]
         elif m=="spanning.kruskal": ok=forest_check(graph,p,o["field"])
         elif m=="shortest.bellman_ford":

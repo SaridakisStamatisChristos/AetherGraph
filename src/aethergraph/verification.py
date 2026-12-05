@@ -3,6 +3,7 @@ import math
 from .model import numeric
 
 def equal(a,b):
+    if type(a) not in (int,float) or type(b) not in (int,float):return False
     if type(a) is int and type(b) is int: return a==b
     return math.isclose(a,b,abs_tol=1e-10,rel_tol=1e-8)
 
@@ -54,24 +55,46 @@ def path_check(graph,p,field=None):
     return True
 
 def forest_check(graph,p,field):
-    d=graph.to_dict(); w=numeric(graph,field,"cost"); edges={e["id"]:e for e in d["edges"]}; chosen=p["edges"]
-    if len(set(chosen))!=len(chosen) or set(chosen)-set(edges): return False
-    adj={n["id"]:[] for n in d["nodes"]}
-    def search(u,v):
-        stack=[(u,None)]; seen={u}
+    # Independent cycle-property certificate with binary lifting; O((V+E)log V).
+    d=graph.to_dict();w=numeric(graph,field,"cost");edges={e["id"]:e for e in d["edges"]};chosen=p["edges"]
+    if len(set(chosen))!=len(chosen) or set(chosen)-set(edges):return False
+    ns=[n["id"] for n in d["nodes"]];ix={u:i for i,u in enumerate(ns)};n=len(ns)
+    adj=[[] for _ in ns]
+    for e in chosen:
+        u,v=ix[edges[e]["source"]],ix[edges[e]["target"]];adj[u].append((v,w[e]));adj[v].append((u,w[e]))
+    parent=[-1]*n;depth=[0]*n;component=[-1]*n;cost=[None]*n;groups=[]
+    for root in range(n):
+        if component[root]>=0:continue
+        component[root]=root;parent[root]=root;stack=[root];members=[]
         while stack:
-            x,m=stack.pop()
-            if x==v: return True,m
-            for y,c in adj[x]:
-                if y not in seen: seen.add(y); stack.append((y,c if m is None else max(c,m)))
-        return False,None
-    for i in chosen:
-        e=edges[i]; u,v=e["source"],e["target"]
-        if search(u,v)[0]: return False
-        adj[u].append((v,w[i])); adj[v].append((u,w[i]))
-    for i,e in edges.items():
-        connected,m=search(e["source"],e["target"])
-        if not connected or m is None or (m>w[i] and not equal(m,w[i])): return False
+            u=stack.pop();members.append(ns[u])
+            for v,c in adj[u]:
+                if v==parent[u]:continue
+                if component[v]>=0:return False
+                component[v]=root;parent[v]=u;cost[v]=c;depth[v]=depth[u]+1;stack.append(v)
+        groups.append(sorted(members))
+    if sorted(groups)!=sorted(sorted(c) for c in p["components"]):return False
+    up=[parent];mx=[cost]
+    def high(a,b):return b if a is None else a if b is None else max(a,b)
+    for k in range(1,max(1,n.bit_length())):
+        prev=up[-1];val=mx[-1]
+        up.append([prev[prev[u]] for u in range(n)]);mx.append([high(val[u],val[prev[u]]) for u in range(n)])
+    def maximum(u,v):
+        best=None
+        if depth[u]<depth[v]:u,v=v,u
+        diff=depth[u]-depth[v]
+        for k in range(len(up)):
+            if diff>>k&1:best=high(best,mx[k][u]);u=up[k][u]
+        if u==v:return best
+        for k in reversed(range(len(up))):
+            if up[k][u]!=up[k][v]:
+                best=high(best,high(mx[k][u],mx[k][v]));u,v=up[k][u],up[k][v]
+        return high(best,high(mx[0][u],mx[0][v]))
+    for e in edges.values():
+        u,v=ix[e["source"]],ix[e["target"]]
+        if component[u]!=component[v]:return False
+        m=maximum(u,v)
+        if m is None or (m>w[e["id"]] and not equal(m,w[e["id"]])):return False
     return equal(sum(w[i] for i in chosen),p["total"])
 
 def signed_check(graph,p,field):
