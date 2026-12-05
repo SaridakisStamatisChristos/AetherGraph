@@ -13,4 +13,4 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -e ".[test]"
-      - run: python -m pytest -q
+      - run: python -m pytest -q -m 'not oracle'

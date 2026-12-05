@@ -6,7 +6,7 @@ from .model import GraphSpec, canonical, digest, validate_graph, edit_graph
 from .errors import GraphError, Unsupported
 from .paths import paths
 from .structure import structure, forest, flow
-from .verification import flow_check, forest_check, path_check
+from .verification import flow_check, forest_check, path_check, signed_check, rank_check, partition_check
 from .metrics import descriptive, centrality, pagerank, communities
 
 METHODS={
@@ -48,8 +48,12 @@ def verify_result(graph,result):
     try:
         if m=="flow.maximum": ok=flow_check(graph,p,o["field"]) and p["source"]==o["source"] and p["sink"]==o["sink"]
         elif m=="spanning.kruskal": ok=forest_check(graph,p,o["field"])
-        elif m in ("traversal.bfs","shortest.dijkstra","shortest.bellman_ford"):
+        elif m=="shortest.bellman_ford":
+            ok=p["source"]==o["source"] and p["target"]==o.get("target") and signed_check(graph,p,o["field"])
+        elif m in ("traversal.bfs","shortest.dijkstra"):
             ok=p["source"]==o["source"] and p["target"]==o.get("target") and path_check(graph,p,o.get("field"))
+        elif m=="metrics.pagerank":ok=rank_check(graph,p,o)
+        elif m.startswith("community."):ok=partition_check(graph,p,o)
         else: return {"verified":False,"reason":"independent witness not implemented for method"}
         return {"verified":bool(ok),"reason":None if ok else "witness rejected"}
     except (KeyError,TypeError,ValueError,ArithmeticError): return {"verified":False,"reason":"malformed witness"}
@@ -79,6 +83,6 @@ def run_algorithm(graph,request):
         float_domain=any(s["type"]=="float64" for s in graph.to_dict()["attribute_schema"].values())
         r["scientific_status"]="numeric_residual_checked" if float_domain else "exact_witness_checked"
     if m.startswith("community."): r["scientific_status"]="heuristic" if p["modularity"] is not None else "undefined"
-    if m=="metrics.pagerank" and not p["converged"]: r["scientific_status"]="provider_result_only"
+    if m=="metrics.pagerank": r["scientific_status"]="numeric_residual_checked" if check["verified"] and p["values"] else "undefined" if not p["values"] else "provider_result_only"
     r["verification"]=check
     return GraphResult.from_dict(r)
